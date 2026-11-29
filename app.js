@@ -1081,7 +1081,8 @@ document.addEventListener('alpine:init', () => {
                 if (shown === true) {   // once ever, after ours first rings an Outlook meeting: how to keep its own reminder from ringing it twice
                   if (item.outlook && !localStorage.getItem('adherod.outlookTip')) {
                     localStorage.setItem('adherod.outlookTip', '1');
-                    this.notify("If Outlook rang it too, turn its reminders off: Outlook › File › Options › Advanced › untick Show reminders", { actions: [{ label: 'Got it', fn() {} }], timeout: 20000 });
+                    const name = item.title.length > 40 ? item.title.slice(0, 39) + '…' : item.title;   // a long name would push the steps to a fourth line
+                    this.notify(`If Outlook also rang ${name}, turn off all Outlook reminders: File › Options › Advanced › uncheck “Show\u00a0reminders”`, { actions: [{ label: 'Got it', fn() {} }], timeout: 20000 });
                   }
                   return;
                 }
