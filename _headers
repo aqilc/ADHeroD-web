@@ -2,6 +2,10 @@
 # download hashes the pages as deployed. Rules match the path after the .html redirect (/index.html → /).
 # ceiling: no-transform also skips compression, index.html goes out 257 KB instead of 61 KB br; revisit if a cold load
 # after a deploy feels slow on his phone, by turning off Bot Fight Mode and Web Analytics' auto-inject instead.
+# The CS exe's page runs at http://127.0.0.1:47615 (desktop/main.cpp URL), so its bundle fetch is cross-origin: without
+# this header every one fails and the work PC never leaves its exe's own build.
+/*
+  Access-Control-Allow-Origin: http://127.0.0.1:47615
 /
   Cache-Control: public, max-age=0, must-revalidate, no-transform
 /privacy
