@@ -1011,6 +1011,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
         <template x-if="pop && narrow"><div class="pop-scrim"></div></template>
         </div>
       </form>
+        <div class="grow-box" aria-hidden="true"></div>
         </div>
       </li>
     </ul>
@@ -1497,10 +1498,12 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
       </div>
       <div class="ov-grid">
       <button class="ov-card" x-show="surfaceOrder.includes('plan')" :class="{ sel: ovSel === surfaceOrder.indexOf('plan') }" @click="diveTo('plan')" @mouseenter="ovSel = surfaceOrder.indexOf('plan')">
-        <div class="ov-head"><svg class="ico pick-ico"><use href="#i-cal"/></svg> Plan</div>
+        <div class="ov-head"><span class="ov-disc"><svg class="ico pick-ico"><use href="#i-cal"/></svg></span> Plan</div>
+        <div class="ov-body ov-plan"><template x-for="it in ovPlan()" :key="it.key"><div class="ov-ev" :class="{ now: it.now }"><span class="ov-tm" x-text="it.at"></span><i :style="'background:' + it.color"></i><span class="ov-nm" x-text="it.title"></span></div></template></div>
       </button>
       <button class="ov-card" x-show="surfaceOrder.includes('social')" :class="{ sel: ovSel === surfaceOrder.indexOf('social') }" @click="diveTo('social')" @mouseenter="ovSel = surfaceOrder.indexOf('social')">
-        <div class="ov-head"><svg class="ico pick-ico"><use href="#i-chat"/></svg> Social</div>
+        <div class="ov-head"><span class="ov-disc"><svg class="ico pick-ico"><use href="#i-chat"/></svg></span> Social</div>
+        <div class="ov-body"><template x-for="c in (session ? chat.chats.slice(0, 2) : [])" :key="c.id"><div class="ov-chat" :class="{ new: chatNew(c) }"><span class="av" x-text="chatPeer(c).slice(0, 1).toUpperCase()"></span><b class="truncate" x-text="chatPeer(c)"></b><span class="last truncate" x-text="chatLine(c.last)"></span></div></template></div>
       </button>
     </div>
     </div>
@@ -1563,7 +1566,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
         <button type="button" class="set-row set-rowbtn set-update flex items-center gap-10" @click="await desktopApplyUpdate(updateUrl)"><svg class="ico set-ico"><use href="#i-repeat"/></svg>Restart to update</button>
       </template>
       <template x-if="session">
-        <div>
+        <div class="set-grp">
           <div class="set-acct flex items-center">
             <span class="set-ember rounded-full flex-none" aria-hidden="true"></span>
             <span class="set-who min-w-0"><b class="truncate" x-text="chatName() || (session.user.email || '').split('@')[0]"></b><span class="truncate" x-text="(session.user.email || '') + (!online ? ', offline' : synced ? ', synced' : ', not synced')"></span></span>
@@ -1593,7 +1596,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
         </div>
       </template>
       <template x-if="!session">
-        <div>
+        <div class="set-grp">
           <div class="set-acct flex items-center">
             <span class="set-ember cold rounded-full flex-none" aria-hidden="true"></span>
             <span class="set-who min-w-0"><b>This device only</b></span>
@@ -1620,7 +1623,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           </template>
         </div>
       </template>
-      <div class="set-sec"><span class="section-label">Appearance</span>
+      <div class="set-sec"><span class="section-label">Appearance</span><div class="set-grp">
         <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-palette"/></svg>Mode
           <div class="seg sm">
             <button type="button" :class="{ on: theme === 'light' }" :aria-pressed="theme === 'light'" @click="setTheme('light')">Light</button>
@@ -1640,10 +1643,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
         </div>
         <!-- a phone's Plan (Day, Month) draws no now line; Week, from 640, does -->
         <div class="set-row flex items-center gap-10" x-show="!narrow"><svg class="ico set-ico"><use href="#i-clock"/></svg>Breathing now line
-          <div class="seg sm">
-            <button type="button" :class="{ on: nowBreathe }" :aria-pressed="nowBreathe" @click="setFlag('nowBreathe', true)">On</button>
-            <button type="button" :class="{ on: !nowBreathe }" :aria-pressed="!nowBreathe" @click="setFlag('nowBreathe', false)">Off</button>
-          </div>
+          <button type="button" class="set-sw" role="switch" aria-label="Breathing now line" :aria-checked="nowBreathe" @click="setFlag('nowBreathe', !nowBreathe)"></button>
         </div>
         <div class="set-row set-celebrate flex items-center gap-10"><svg class="ico set-ico"><use href="#i-tag-flame"/></svg>Celebrations
           <div class="seg sm">
@@ -1652,16 +1652,16 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
             <button type="button" :class="{ on: celebrations === 'off' }" :aria-pressed="celebrations === 'off'" @click="setCelebrations('off')">Off</button>
           </div>
         </div>
-      </div>
+      </div></div>
       <!-- Google Calendar's mirror lives in the account, so signed out has no section (docs/superpowers/specs/2026-11-14-google-calendar-sync.md) -->
       <template x-if="session">
-        <div class="set-sec set-gcal"><span class="section-label">Calendars</span>
+        <div class="set-sec set-gcal"><span class="section-label">Calendars</span><div class="set-grp">
           <template x-if="!gcal">
             <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="gcalConnect()"><svg class="ico set-ico"><use href="#i-cal"/></svg>Connect Google Calendar</button>
           </template>
           <template x-if="gcal">
             <div>
-              <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-cal"/></svg><span class="min-w-0 truncate">Google Calendar<span class="set-mail muted-12" x-text="gcal.account"></span></span>
+              <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-cal"/></svg><span class="min-w-0 truncate" x-text="gcal.account"></span>
                 <template x-if="!gcal.token"><button type="button" class="set-out flex-none muted-12" @click="gcalConnect()">Reconnect</button></template>
                 <button type="button" class="set-out flex-none muted-12" @click="gcalDisconnect()">Disconnect</button>
               </div>
@@ -1669,19 +1669,16 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
                 <div class="set-row flex items-center gap-10">
                   <span class="set-ico flex items-center justify-center"><span class="filter-dot" :style="(cal.shown ? 'background:' : 'box-shadow:inset 0 0 0 1.5px ') + (cal.color || 'var(--muted)')"></span></span>
                   <span class="min-w-0 truncate" :style="cal.shown ? '' : 'color:var(--muted)'" x-text="cal.summary"></span>
-                  <div class="seg sm">
-                    <button type="button" :class="{ on: cal.shown }" :aria-pressed="cal.shown" @click="gcalShow(cal, true)">On</button>
-                    <button type="button" :class="{ on: !cal.shown }" :aria-pressed="!cal.shown" @click="gcalShow(cal, false)">Off</button>
-                  </div>
+                  <button type="button" class="set-sw" role="switch" :aria-label="cal.summary" :aria-checked="cal.shown" @click="gcalShow(cal, !cal.shown)"></button>
                 </div>
               </template>
             </div>
           </template>
-        </div>
+        </div></div>
       </template>
       <!-- Gmail accounts live in his settings, so every device, the Windows app too, reads their mail -->
       <template x-if="session">
-        <div class="set-sec set-gmail"><span class="section-label">Mail</span>
+        <div class="set-sec set-gmail"><span class="section-label">Mail</span><div class="set-grp">
           <template x-for="a in gmail" :key="a.address">
             <div class="set-row flex items-center gap-10">
               <span class="set-gpic" :class="a.out && 'out'" :style="a.photo ? `background-image:url(${a.photo})` : '--gc:' + a.color" x-text="a.photo ? '' : a.address[0].toUpperCase()"></span>
@@ -1691,43 +1688,34 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
             </div>
           </template>
           <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="gmailConnect()"><svg class="ico set-ico"><use href="#i-mail"/></svg>Connect Gmail</button>
-        </div>
+        </div></div>
       </template>
       <!-- starter shortcuts: teach the power path by keeping it visible (full sheet stays on ?) -->
-      <div class="set-sec set-sec-keys"><span class="section-label">Keyboard</span>
+      <div class="set-sec set-sec-keys"><span class="section-label">Keyboard</span><div class="set-grp">
         <div class="set-keys">
           <div class="set-key flex items-center justify-between muted-12"><span>Add a task</span><kbd>q</kbd></div>
           <div class="set-key flex items-center justify-between muted-12"><span>Search</span><kbd>/</kbd></div>
           <div class="set-key flex items-center justify-between muted-12"><span>Filter</span><kbd>f</kbd></div>
           <div class="set-key flex items-center justify-between muted-12"><span>Jump anywhere</span><kbd>Space</kbd><kbd x-text="keyTip('<kbd>⌘</kbd><kbd>k</kbd>', mod)"></kbd></div>
         </div>
-        <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="shortcutsOpen = true"><svg class="ico set-ico"><use href="#i-keyboard"/></svg>Every shortcut<span class="set-sub muted-12"><kbd>?</kbd></span></button>
+        <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="shortcutsOpen = true"><svg class="ico set-ico"><use href="#i-keyboard"/></svg>Every shortcut<span class="set-sub muted-12"><kbd>?</kbd></span><svg class="ico set-chev"><use href="#i-chev-r"/></svg></button>
         <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-bell"/></svg>Shortcut tips
-          <div class="seg sm">
-            <button type="button" :class="{ on: shortcutTips }" :aria-pressed="shortcutTips" @click="setFlag('shortcutTips', true)">On</button>
-            <button type="button" :class="{ on: !shortcutTips }" :aria-pressed="!shortcutTips" @click="setFlag('shortcutTips', false)">Off</button>
-          </div>
+          <button type="button" class="set-sw" role="switch" aria-label="Shortcut tips" :aria-checked="shortcutTips" @click="setFlag('shortcutTips', !shortcutTips)"></button>
         </div>
-        <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="settingsOpen = false; guideOpen = true"><svg class="ico set-ico"><use href="#i-clipboard"/></svg>Bulk-add tasks</button>
-      </div>
-      <div class="set-sec"><span class="section-label">Safety</span>
-        <button type="button" class="set-row set-rowbtn set-trash flex items-center gap-10" @click="settingsOpen = false; trashOpen = true"><svg class="ico set-ico"><use href="#i-trash"/></svg>Bin<span class="set-sub muted-12"><kbd>b</kbd></span></button>
+        <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="settingsOpen = false; guideOpen = true"><svg class="ico set-ico"><use href="#i-clipboard"/></svg>Bulk-add tasks<svg class="ico set-chev"><use href="#i-chev-r"/></svg></button>
+      </div></div>
+      <div class="set-sec"><span class="section-label">Safety</span><div class="set-grp">
+        <button type="button" class="set-row set-rowbtn set-trash flex items-center gap-10" @click="settingsOpen = false; trashOpen = true"><svg class="ico set-ico"><use href="#i-trash"/></svg>Bin<span class="set-sub muted-12"><kbd>b</kbd></span><svg class="ico set-chev"><use href="#i-chev-r"/></svg></button>
         <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="exportAll()"><svg class="ico set-ico"><use href="#i-archive"/></svg>Export everything</button>
         <button type="button" class="set-row set-rowbtn set-danger flex items-center gap-10" @click="resetLocalData()"><svg class="ico set-ico"><use href="#i-alert"/></svg>Delete local data</button>
-      </div>
+      </div></div>
       <template x-if="desk">   <!-- the Windows app's desktop surfaces (desktop/main.cpp); labels as the Mac app's -->
-        <div class="set-sec"><span class="section-label">Windows</span>
+        <div class="set-sec"><span class="section-label">Windows</span><div class="set-grp">
           <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-tack"/></svg>Sticky
-            <div class="seg sm">
-              <button type="button" :class="{ on: desk.on }" :aria-pressed="desk.on" @click="setDesk('on', true)">On</button>
-              <button type="button" :class="{ on: !desk.on }" :aria-pressed="!desk.on" @click="setDesk('on', false)">Off</button>
-            </div>
+            <button type="button" class="set-sw" role="switch" aria-label="Sticky" :aria-checked="desk.on" @click="setDesk('on', !desk.on)"></button>
           </div>
           <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-lock"/></svg>Show in screenshots and sharing
-            <div class="seg sm">
-              <button type="button" :class="{ on: desk.share }" :aria-pressed="desk.share" @click="setDesk('share', true)">On</button>
-              <button type="button" :class="{ on: !desk.share }" :aria-pressed="!desk.share" @click="setDesk('share', false)">Off</button>
-            </div>
+            <button type="button" class="set-sw" role="switch" aria-label="Show in screenshots and sharing" :aria-checked="desk.share" @click="setDesk('share', !desk.share)"></button>
           </div>
           <div class="set-row flex items-center gap-10"><svg class="ico set-ico"><use href="#i-bell"/></svg>Ping before a timed task
             <div class="seg sm">
@@ -1735,7 +1723,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
             </div>
           </div>
           <button type="button" class="set-row set-rowbtn flex items-center gap-10" @click="desktopWindow('quit')"><svg class="ico set-ico"><use href="#i-x"/></svg>Quit ADHeroD</button>   <!-- the tray's and the note's menus have it too -->
-        </div>
+        </div></div>
       </template>
     </div></div>
   </div>
@@ -1944,13 +1932,13 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           <template x-for="loc in locationsIn(r)" :key="loc.id">
             <div class="loc-row flex items-center gap-6" :class="{ ed: hoursEd?.id === loc.id }" draggable="true" @dragstart="dragLocId = loc.id" @dragend="dragLocId = null; dragOverRegion = null">
               <input class="inp grow" type="text" placeholder="Place name" :value="loc.name" @change="patchLocation(loc.id, { name: $event.target.value.trim() || loc.name })">
-              <template x-if="!loc.hours && !isHomeLocation(loc.id) && hoursEd?.id !== loc.id">
+              <template x-if="!loc.hours && homeLocationId !== loc.id && hoursEd?.id !== loc.id">
                 <button class="oh-btn flex-none inline-flex items-center" title="Add hours" @click="openHours(loc)"><svg class="ico"><use href="#i-clock"/></svg></button>
               </template>
               <!-- hidden, not removed, once set: the clock and trash keep their columns across rows -->
               <button class="oh-btn flex-none inline-flex items-center" title="Add address" :style="{ visibility: loc.address || addrEd?.id === loc.id ? 'hidden' : '' }" @click="openAddr(loc)"><svg class="ico"><use href="#i-pin"/></svg></button>
               <button class="loc-del flex-none inline-flex items-center" title="Delete place" @click="deleteLocation(loc.id)"><svg class="ico"><use href="#i-trash"/></svg></button>
-              <button class="loc-home flex-none inline-flex items-center" :class="{ on: isHomeLocation(loc.id) }" :title="isHomeLocation(loc.id) ? 'Home' : 'Set as home'" @click="setHomeLocation(loc.id)"><svg class="ico"><use href="#i-tag-home"/></svg></button>
+              <button class="loc-home flex-none inline-flex items-center" :class="{ on: homeLocationId === loc.id }" :title="homeLocationId === loc.id ? 'Home' : 'Set as home'" @click="setHomeLocation(loc.id)"><svg class="ico"><use href="#i-tag-home"/></svg></button>
               <!-- address: a search under the row (a hit saves, an emptied line clears, Esc drops), read back under the name with Maps -->
               <template x-if="addrEd?.id === loc.id">
                 <div class="oh-ed" x-effect="addrEd?.hits, $nextTick(() => $el.scrollIntoView({ block: 'nearest' }))">
@@ -2016,7 +2004,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
     <div class="dialog filter-editor" role="dialog" aria-modal="true" aria-label="Filter" @click.stop x-show="filterEdit">
       <div class="fe-head">
         <input class="inp grow fe-name" x-ref="filterName" type="text" placeholder="Filter name" :value="filterEdit?.name" @input="filterEdit.name = $event.target.value">
-        <span class="fe-count" x-text="filterMatchCount() === 1 ? '1 task' : filterMatchCount() + ' tasks'"></span>
+        <span class="fe-count" x-text="(n => n === 1 ? '1 task' : n + ' tasks')(filterMatches().length)"></span>
       </div>
       <div class="fe-body">
         <textarea class="fe-query" placeholder="importance:must due:overdue" :value="filterEdit?.query" @input="filterEdit.query = $event.target.value"></textarea>

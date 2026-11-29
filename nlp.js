@@ -23,7 +23,20 @@ export const impRank = v => { const i = IMPORTANCE.indexOf(v); return i < 0 ? 2 
 
 
 const midnight = now => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d; };
-const shortDate = (d, now) => d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + (now && d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '');
+// M/D[/Y] → ISO, or null for a day that didn't happen ("31/12", "2/30"); a two-digit year is this century
+const slashIso = (mo, day, y, now) => {
+  const yr = y ? +y : now.getFullYear(), d = new Date(yr < 100 ? yr + 2000 : yr, mo - 1, day);
+  return d.getDate() === +day && d.getMonth() === mo - 1 ? isoDate(d) : null;
+};
+// Formatters built once (toLocaleDateString with options builds one per call), in UTC and fed the local calendar day,
+// so a label follows the zone the Date reads in now, as toLocaleDateString did.
+const FMT_MON_DAY = new Intl.DateTimeFormat([], { month: 'short', day: 'numeric', timeZone: 'UTC' }), FMT_WEEKDAY = new Intl.DateTimeFormat([], { weekday: 'short', timeZone: 'UTC' });
+const dayText = (f, d) => {
+  if (isNaN(d)) return 'Invalid Date';   // what toLocaleDateString returns; format() would throw
+  const u = new Date(0); u.setUTCFullYear(d.getFullYear(), d.getMonth(), d.getDate());
+  return f.format(u);
+};
+const shortDate = (d, now) => dayText(FMT_MON_DAY, d) + (now && d.getFullYear() !== now.getFullYear() ? ' ' + d.getFullYear() : '');
 const dayDiff = (iso, now) => {
   const d = new Date(iso.length <= 10 ? iso + 'T00:00' : iso); d.setHours(0, 0, 0, 0);
   return { d, diff: Math.round((d - midnight(now)) / 86400000) };
@@ -32,7 +45,7 @@ const dayDiff = (iso, now) => {
 // Short relative label for a due date: weekdays within a week either side ("Last Mon", "Fri", "Next Mon"), then
 // weeks and months; both fall back to an absolute date beyond ~6 weeks. Never "missed".
 const relDue = (d, diff, now) => {
-  const ago = diff < 0, n = Math.abs(diff), day = () => d.toLocaleDateString([], { weekday: 'short' });
+  const ago = diff < 0, n = Math.abs(diff), day = () => dayText(FMT_WEEKDAY, d);
   if (n === 1)  return ago ? L.yest : L.tmr;
   if (n <= 6)   return ago ? `Last ${day()}` : day();
   if (n <= 13)  return ago ? 'Last week' : `Next ${day()}`;
@@ -168,11 +181,7 @@ export function parseDate(s, now = new Date(), whole = false) {
     return isoDate(d);
   }
   const md = s.match(/^(\d{1,2})[\/.\-](\d{1,2})(?:[\/.\-](\d{2,4}))?$/);
-  if (md) {
-    let yr = md[3] ? +md[3] : now.getFullYear(); if (yr < 100) yr += 2000;
-    const d = new Date(yr, +md[1] - 1, +md[2]);
-    return d.getDate() === +md[2] && d.getMonth() === +md[1] - 1 ? isoDate(d) : null;   // M/D: "31/12" and "2/30" didn't happen
-  }
+  if (md) return slashIso(md[1], md[2], md[3], now);
   // native Date only for strings with an explicit 4-digit year (too lenient otherwise, e.g. "10" → Oct 1), and
   // never an ISO date-only prefix: "2026-10" reads as UTC midnight, the day before west of UTC.
   if (!/(19|20|21)\d{2}/.test(s) || /^\d{4}(-\d{2})?$/.test(s)) return null;
@@ -314,6 +323,7 @@ let locKey, locNot, locAt;   // the places' regexes, rebuilt only when the list 
 export function parseQuick(raw, now = new Date(), locations = []) {
   let s = ' ' + (raw || '') + ' ';
   const o = { importance: null, dueIso: null, dueFromIso: null, deadlineIso: null, dueTime: '', part: null, durMin: null, project: null, areas: [], recurrence: null, location: null, locationExcept: false };
+  const span = key => { const r = quickRange(key, now); return (o.dueFromIso = r.from, o.dueIso = r.to, ' '); };   // a quick range sets both ends
   const setTime = (h, m) => o.dueTime = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
 
   // importance flag (app-behavior, not a rank): ! = focus, !! = must, ~ = someday
@@ -397,29 +407,23 @@ export function parseQuick(raw, now = new Date(), locations = []) {
   s = s.replace(Q_DAY_MON, (m, day, mon, yr) => { const iso = monthDayIso(monthIdx(mon), +day, yr && +yr, now); return iso ? (o.dueIso = iso, ' ') : m; });
   // a bare ordinal is prose ("my 12th birthday"): it needs "on" or a weekday
   s = s.replace(Q_ORD, (m, day) => { const iso = nextDayIso(+day, now); return iso ? (o.dueIso = iso, ' ') : m; });
-  s = s.replace(Q_SLASH, (m, a, b, y) => {
-    let yr = y ? +y : now.getFullYear(); if (yr < 100) yr += 2000;
-    const d = new Date(yr, +a - 1, +b);
-    if (d.getDate() !== +b || d.getMonth() !== +a - 1) return m;   // "2/30", "31/12" stay title
-    o.dueIso = isoDate(d); return ' ';
-  });
+  s = s.replace(Q_SLASH, (m, a, b, y) => { const iso = slashIso(a, b, y, now); return iso ? (o.dueIso = iso, ' ') : m; });   // "2/30", "31/12" stay title
 
   s = s.replace(Q_DUE, (_, w) => {
     const lw = w.toLowerCase();
     const key = V.dueYesterday.includes(lw) ? 'yesterday' : V.dueTomorrow.includes(lw) ? 'tomorrow' : 'today';
     if (key === 'yesterday') return (o.dueIso = quickDate('yesterday', now), ' ');   // past point — open-start
-    const r = quickRange(key, now);
-    return (o.dueFromIso = r.from, o.dueIso = r.to, ' ');
+    return span(key);
   });
   s = s.replace(Q_WKND, (_, nx) => {
     if (nx) return (o.dueFromIso = isoDate(nextWeekDate(6, now)), o.dueIso = isoDate(nextWeekDate(0, now)), ' ');   // next week's Sat–Sun, as "next sat"
-    const r = quickRange('weekend', now); return (o.dueFromIso = r.from, o.dueIso = r.to, ' ');
+    return span('weekend');
   });
   // parsed as ONE unit (before bare "next week" / bare weekday)
   s = s.replace(Q_NEXT_WEEK_WD, (_, w, w2) =>
     (o.dueIso = o.dueFromIso = isoDate(nextWeekDate(DAYS.indexOf((w || w2).slice(0, 3).toLowerCase()), now)), ' '));
-  s = s.replace(Q_THIS_WEEK, () => { const r = quickRange('thisweek', now); return (o.dueFromIso = r.from, o.dueIso = r.to, ' '); });
-  s = s.replace(Q_NEXT_WEEK, () => { const r = quickRange('nextweek', now); return (o.dueFromIso = r.from, o.dueIso = r.to, ' '); });
+  s = s.replace(Q_THIS_WEEK, () => span('thisweek'));
+  s = s.replace(Q_NEXT_WEEK, () => span('nextweek'));
   const dated = !!o.dueIso;
   s = s.replace(Q_WD, (m, pre, nx, w, at, str) => {
     if (dated) return !pre && !nx && WD_PROSE.test(w) ? m : ' ';   // an explicit date already won: the weekday word is absorbed, never overwrites it
@@ -442,7 +446,7 @@ export function parseQuick(raw, now = new Date(), locations = []) {
   // The popover shows `at <time>` inside the repeat sentence, so a time with a rule and no one-off date rides the
   // rule (matches applyDateText); with a one-off date ("friday at 5pm every week") it keeps the time.
   if (o.part) {
-    if (today && !o.dueIso) { const r = quickRange('today', now); o.dueFromIso = r.from; o.dueIso = r.to; }
+    if (today && !o.dueIso) span('today');
     if (!o.dueIso && /^.{10}$/.test(o.deadlineIso ?? '')) o.deadlineIso += 'T' + DAY_PARTS[o.part][1];   // "by fri afternoon": by its end
     s = s.replace('\u0001', o.dueIso || o.deadlineIso ? ' ' : partText);
     if (o.dueTime || !o.dueIso) o.part = null;   // a clock time is the firmer word
@@ -580,8 +584,8 @@ export function recurrenceLabel(rec) {
   const n = rec.interval || 1;
   // A day set or a month day NAMES the step — but an interval > 1 still counts ("every 2 weeks on Mon" ≠ "Every Mon").
   if (rec.freq === 'week' && rec.weekdays?.length) {
-    const wd = [...rec.weekdays].sort((a, b) => a - b), days = wd.join() === '1,2,3,4,5' ? null : wd.map(d => WEEKDAYS[d]).join(', ');
-    return n > 1 ? `Every ${n} weeks on ${days ?? 'weekdays'}` : days ? 'Every ' + days : 'Weekdays';
+    const wd = [...rec.weekdays].sort((a, b) => a - b), days = wd.join() === '1,2,3,4,5' ? null : wd.length === 7 ? 'every day' : wd.map(d => WEEKDAYS[d]).join(', ');
+    return n > 1 ? `Every ${n} weeks on ${days ?? 'weekdays'}` : days === 'every day' ? 'Every day' : days ? 'Every ' + days : 'Weekdays';
   }
   const on = monthOn(rec);
   if (on) return n > 1 ? `Every ${n} months on the ${on}` : 'Every ' + on;

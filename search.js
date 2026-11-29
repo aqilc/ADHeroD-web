@@ -161,17 +161,15 @@ function resolveDate(word, now) {
   const m = w.match(/^([+-]\d+)d$/); if (m) return add(+m[1]);
   return parseDate(word, d) || null;   // d, not now: the stores pass now as ISO text
 }
-function cmpDate(iso, spec, now) {
-  const has = !!iso, day = has ? iso.slice(0, 10) : null;
-  if (spec === 'none') return !has;
-  if (spec === 'any') return has;
-  if (!has) return false;
-  if (spec === 'overdue') return day < todayISO(now);
-  if (spec === 'today') return day === todayISO(now);
-  if (spec.includes('..')) { const [a, b] = spec.split('..').map(s => resolveDate(s, now)); return !!a && !!b && day >= a && day <= b; }
-  const m = spec.match(/^(>=|<=|>|<|=)(.+)$/);
-  if (m) { const v = resolveDate(m[2], now); if (!v) return false; const op = m[1]; return op === '=' ? day === v : op === '>' ? day > v : op === '>=' ? day >= v : op === '<' ? day < v : day <= v; }
-  const v = resolveDate(spec, now); return v ? day === v : false;
+// A date spec compiled once per query leaf: its words resolve here, not once per task.
+function dateTest(spec, now) {
+  if (spec === 'none') return iso => !iso;
+  if (spec === 'any') return iso => !!iso;
+  const on = test => iso => !!iso && test(iso.slice(0, 10));
+  if (spec === 'overdue' || spec === 'today') { const today = todayISO(now); return on(spec === 'today' ? day => day === today : day => day < today); }
+  if (spec.includes('..')) { const [a, b] = spec.split('..').map(s => resolveDate(s, now)); return on(day => !!a && !!b && day >= a && day <= b); }
+  const m = spec.match(/^(>=|<=|>|<|=)(.+)$/), op = m?.[1] ?? '=', v = resolveDate(m ? m[2] : spec, now);
+  return on(day => !!v && (op === '=' ? day === v : op === '>' ? day > v : op === '>=' ? day >= v : op === '<' ? day < v : day <= v));
 }
 
 function walk(n, fn) { if (!n) return; fn(n); if (n.kids) n.kids.forEach(k => walk(k, fn)); if (n.kid) walk(n.kid, fn); }
@@ -213,8 +211,8 @@ export function matchQuery(query, tasks, ctx) {
     if (n.q === 'project') return t => inProject(t, n.val, n.sub);
     if (n.q === 'area') { const ids = areaIds(n.val); return t => (t.area_ids || []).some(id => ids.has(id)); }   // resolved once per leaf
     if (n.q === 'imp') return t => impMatch(t.importance, n.val);
-    if (n.q === 'due') return t => cmpDate(when(t), n.val, ctx.now);
-    if (n.q === 'deadline') return t => cmpDate(t.deadline_at, n.val, ctx.now);
+    if (n.q === 'due') { const test = dateTest(n.val, ctx.now); return t => test(when(t)); }
+    if (n.q === 'deadline') { const test = dateTest(n.val, ctx.now); return t => test(t.deadline_at); }
     if (n.q === 'in') return () => true;
     if (n.q === 'is') return flags[n.val] || (() => false);
     return () => true;

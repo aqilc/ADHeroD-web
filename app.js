@@ -3,30 +3,30 @@ import DESIGN from './design.json' with { type: 'json' };
 
 // design.json → CSS custom properties, injected before Alpine boots.
 const _vars = (m) => Object.entries(m).map(([k, v]) => `--${k}:${v}`).join(';');
-const _scale = (d) => [
-  d.space.map((n) => `--sp-${n}:${n}px`), d.type.map((n) => `--fs-${String(n).replace('.', '_')}:${n}px`), Object.entries(d.layout).map(([k, v]) => `--${k}:${v}px`),
-  Object.entries(d.radius).map(([k, v]) => `--r${k === 'r' ? '' : '-' + k}:${v}`),
-  Object.entries(d.ease).map(([k, v]) => `--ease-${k}:${v}`), Object.entries(d.motion).map(([k, v]) => `--motion-${k}:${v}ms`),
-  Object.entries(d.font).map(([k, v]) => `--font-${k}:${v}`),
-  Object.entries(d.priority).map(([k, v]) => `--p${k}:${v}`),
-  Object.entries(d.quick).map(([k, v]) => `--q-${k}:${v}`),
-  Object.entries(d.hue).map(([k, v]) => `--hue-${k}:${v}`),
-].flat().join(';');
+// a critically damped spring (no overshoot) as a CSS linear(): ω 26.2 puts 50% at 64 ms and 90% at 148 ms
+const _spring = (w, ms) => `linear(${Array.from({ length: 31 }, (_, i) => { const u = w * ms / 1000 * i / 30; return i === 30 ? 1 : +(1 - (1 + u) * Math.exp(-u)).toFixed(4); }).join(', ')})`;
+const _closeW = 30, _openEase = _spring(26.2, 300), _closeEase = _spring(_closeW, 260);
+const _TOKENS = [   // theme-independent: built once, not per applyTheme
+  DESIGN.space.map((n) => `--sp-${n}:${n}px`), DESIGN.type.map((n) => `--fs-${String(n).replace('.', '_')}:${n}px`), Object.entries(DESIGN.layout).map(([k, v]) => `--${k}:${v}px`),
+  Object.entries(DESIGN.radius).map(([k, v]) => `--r${k === 'r' ? '' : '-' + k}:${v}`),
+  Object.entries(DESIGN.ease).map(([k, v]) => `--ease-${k}:${v}`), Object.entries(DESIGN.motion).map(([k, v]) => `--motion-${k}:${v}ms`),
+  Object.entries(DESIGN.font).map(([k, v]) => `--font-${k}:${v}`),
+  Object.entries(DESIGN.priority).map(([k, v]) => `--p${k}:${v}`),
+  Object.entries(DESIGN.quick).map(([k, v]) => `--q-${k}:${v}`),
+  Object.entries(DESIGN.hue).map(([k, v]) => `--hue-${k}:${v}`),
+].flat().join(';') + `;--ease-grow-open:${_openEase};--ease-grow-close:${_closeEase}`;
 const themeVars = (family, scheme) => ({ ...DESIGN.light, ...(scheme === 'dark' ? DESIGN.dark : {}), ...DESIGN.themes[family + '-' + scheme]?.over });
 const THEME_COLORS = Object.entries(DESIGN.themes).filter(([, t]) => t.family).map(([id, t]) => {
   const family = id.replace('-light', ''), light = themeVars(family, 'light'), dark = themeVars(family, 'dark');
   return { id: family, label: t.family, preview: ['bg', 'panel', 'ink', 'muted', 'accent'].map(k => `--preview-${k}:light-dark(${light[k]},${dark[k]})`).join(';') };
 });
 const savedColorTheme = account => [localStorage.getItem('adherod.colorTheme'), account, 'graphite'].find(id => THEME_COLORS.some(t => t.id === id));
-const savedAppearance = () => ['light', 'dark'].includes(localStorage.getItem('adherod.theme')) ? localStorage.getItem('adherod.theme') : 'system';
-// a critically damped spring (no overshoot) as a CSS linear(): ω 26.2 puts 50% at 64 ms and 90% at 148 ms
-const _spring = (w, ms) => `linear(${Array.from({ length: 31 }, (_, i) => { const u = w * ms / 1000 * i / 30; return i === 30 ? 1 : +(1 - (1 + u) * Math.exp(-u)).toFixed(4); }).join(', ')})`;
-const _closeW = 30, _openEase = _spring(26.2, 300), _closeEase = _spring(_closeW, 260);
+const savedAppearance = () => { const t = localStorage.getItem('adherod.theme'); return t === 'light' || t === 'dark' ? t : 'system'; };
 function applyTheme(mode, family) {
   const vars = scheme => _vars(themeVars(family, scheme));
   let el = document.getElementById('design-tokens');
   if (!el) { el = document.createElement('style'); el.id = 'design-tokens'; document.head.appendChild(el); }
-  el.textContent = `:root{${_scale(DESIGN)};--ease-grow-open:${_openEase};--ease-grow-close:${_closeEase};${vars(mode === 'dark' ? 'dark' : 'light')}}` +
+  el.textContent = `:root{${_TOKENS};${vars(mode === 'dark' ? 'dark' : 'light')}}` +
     (mode === 'system' ? `@media (prefers-color-scheme: dark){:root{${vars('dark')}}}` : '');
   if (mode === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = mode;
@@ -206,8 +206,6 @@ const countedFetch = async (...a) => {   // every signed-in read and write passe
   }
 };
 const sbClient = () => { if (_sb === undefined) _sb = (globalThis.supabase && SUPABASE.url) ? globalThis.supabase.createClient(SUPABASE.url, SUPABASE.anonKey, { global: { fetch: countedFetch } }) : null; return _sb; };
-
-// Module-scope: kept outside Alpine state so render reads/writes don't loop. _calDataV busts on any task/event change.
 
 const SURF_META = { lists: { label: 'Lists', icon: 'i-all' }, plan: { label: 'Plan', icon: 'i-cal' }, social: { label: 'Social', icon: 'i-chat' } };
 const CL_HOURS = Array.from({ length: 24 }, (_, h) => h);
@@ -423,6 +421,8 @@ const SMALL_FIELDS = ['content', 'importance', 'area_ids', 'deadline_at', 'check
 const SMALL_CAP = 40;   // ceiling: small rows kept per day (the oldest goes), each a Bin row for 30 days — lower it once the journal nears pruneJournal's ~1000-entry re-read trigger; raise it if a day's edits fall out of the Bin
 // Per-kind spec: json flag (stored as JSON in dataset), optional num (cast raw), the four draft operations, and (single kinds)
 // read = the field as a chip value, null when clear (mirrorPills); all receive (self, draft, ...).
+const multiPill = (f, label) => ({ json: 0, multi: f, label, commit: (s, d, v) => { if (!d[f].includes(v)) d[f].push(v); },   // a chip per value of the array field f
+  clear: (s, d, r) => { const i = d[f].indexOf(r); if (i >= 0) d[f].splice(i, 1); }, snapshot: (s, d) => [...d[f]], restore: (s, d, x) => { d[f] = x || []; } });
 const PILL_SPEC = {
   imp:      { json: 0, label: (s, v) => s.impName(v, 'Importance'), read: (s, d) => d.importance === 'none' ? null : d.importance,
               commit: (s, d, v) => { d.importance = v; }, clear: (s, d) => { d.importance = 'none'; }, snapshot: (s, d) => d.importance, restore: (s, d, x) => { d.importance = x ?? 'none'; } },
@@ -430,10 +430,9 @@ const PILL_SPEC = {
               commit: (s, d, v) => { d.durMin = v; }, clear: (s, d) => { d.durMin = 0; }, snapshot: (s, d) => d.durMin, restore: (s, d, x) => { d.durMin = x || 0; } },
   proj:     { json: 0, label: (s, v) => '#' + (s.byId.get(v)?.content ?? v), read: (s, d) => d.project ? d.project_id || d.project : null,   // a picked project's chip holds its id; a typed name takes an existing project's
               commit: (s, d, v) => { const t = s.byId.get(v) ?? (v === d.project ? null : s.projNamed(v)); if (t || v !== d.project) d.project_id = t?.id ?? null; d.project = t ? t.content : v; s.projRequired = false; }, clear: (s, d) => { d.project = null; d.project_id = null; }, snapshot: (s, d) => ({ project: d.project, project_id: d.project_id }), restore: (s, d, x) => { d.project = x?.project ?? null; d.project_id = x?.project_id ?? null; } },   // a replayed chip keeps the picked (maybe nested) project's id
-  area:     { json: 0, multi: 'areas', label: (s, v) => '@' + (s.areaById(v)?.name ?? v),
-              commit: (s, d, v) => { if (!d.areas.includes(v)) d.areas.push(v); }, clear: (s, d, r) => { const i = d.areas.indexOf(r); if (i >= 0) d.areas.splice(i, 1); }, snapshot: (s, d) => [...d.areas], restore: (s, d, x) => { d.areas = x || []; } },
+  area:     multiPill('areas', (s, v) => '@' + (s.areaById(v)?.name ?? v)),
   loc:      { json: 0, label: (s, v) => v,   // the pin is drawn by CSS (.nlp-pill[data-kind="loc"]::before)
-              read: (s, d) => d.location.mode === 'any' ? null : (d.location.mode === 'except' ? 'away from ' : '') + (s.locations.find(l => l.id === d.location.ids[0])?.name ?? ''),
+              read: (s, d) => d.location.mode === 'any' ? null : (d.location.mode === 'except' ? 'away from ' : '') + s.locName(d.location.ids[0]),
               commit: (s, d, v) => { const neg = /^away from /i.test(v), nm = String(v).replace(/^away from /i, ''); const l = s.locByName(nm); d.location = { mode: neg ? 'except' : 'only', ids: l ? [l.id] : [] }; }, clear: (s, d) => { d.location = { mode: 'any', ids: [] }; }, snapshot: (s, d) => ({ mode: d.location.mode, ids: [...d.location.ids] }), restore: (s, d, x) => { d.location = x ? { mode: x.mode, ids: [...x.ids] } : { mode: 'any', ids: [] }; } },
   // future-guard (no test reds it): refreshRecurrenceDue seeds the composer's day, never an editor's
   rec:      { json: 1, label: (s, v) => s.recurrenceLabel(v), read: (s, d) => d.recurrence || null,
@@ -444,10 +443,8 @@ const PILL_SPEC = {
               clear: (s, d) => { d.deadline_at = ''; }, snapshot: (s, d) => ({ deadline_at: d.deadline_at, available_from: d.available_from }), restore: (s, d, x) => { d.deadline_at = (x && typeof x === 'object' ? x.deadline_at : x) || ''; if (x && typeof x === 'object') d.available_from = x.available_from || ''; } },
   // Dependencies. Both write ONE link (the other's `blocked_by`); "needed by" is the inverse direction.
   // Applied after save, since a new task has no id yet.
-  needs:    { json: 0, multi: 'needs', label: (s, v) => 'needs ' + (s.byId.get(v)?.content || ''),
-              commit: (s, d, v) => { if (!d.needs.includes(v)) d.needs.push(v); }, clear: (s, d, r) => { const i = d.needs.indexOf(r); if (i >= 0) d.needs.splice(i, 1); }, snapshot: (s, d) => [...d.needs], restore: (s, d, x) => { d.needs = x || []; } },
-  neededBy: { json: 0, multi: 'neededBy', label: (s, v) => 'needed by ' + (s.byId.get(v)?.content || ''),
-              commit: (s, d, v) => { if (!d.neededBy.includes(v)) d.neededBy.push(v); }, clear: (s, d, r) => { const i = d.neededBy.indexOf(r); if (i >= 0) d.neededBy.splice(i, 1); }, snapshot: (s, d) => [...d.neededBy], restore: (s, d, x) => { d.neededBy = x || []; } },
+  needs:    multiPill('needs', (s, v) => 'needs ' + (s.byId.get(v)?.content || '')),
+  neededBy: multiPill('neededBy', (s, v) => 'needed by ' + (s.byId.get(v)?.content || '')),
   date:     { json: 1, label: (s, v) => { if (v.iso) { const b = dueBadge(v.iso); return v.part ? s.partLabel(v.iso, v.part) : b.label + (v.time ? ' ' + s.fmtTime(v.time) : ''); } return s.fmtTime(v.time); },
               read: (s, d) => d.on || d.dueTime ? { iso: d.on, time: d.dueTime, from: d.available_from || null, ...d.part && { part: d.part } } : null,
               commit: (s, d, v) => { d.on = v.iso || d.on || nextTimeAt(v.time).slice(0, 10); if (v.iso) d.available_from = v.from ?? null; if (v.time) d.dueTime = v.time; d.part = v.part || ''; }, clear: (s, d) => { d.on = ''; d.available_from = ''; d.dueTime = ''; d.part = ''; }, snapshot: (s, d) => ({ on: d.on, available_from: d.available_from, dueTime: d.dueTime, part: d.part }), restore: (s, d, x) => { d.on = x?.on || ''; d.available_from = x?.available_from || ''; d.dueTime = x?.dueTime || ''; d.part = x?.part || ''; } },
@@ -492,7 +489,7 @@ const normalizeTaskOp = op => {
   for (const change of op.fx?.changed || []) if (change.before) change.before = overviewFields(change.before);
   return op;
 };
-// Picker specs — drives openPicker/refreshPicker/pickPill/pickerKeydown generically.
+// Picker specs — drives openPicker/_refreshPicker/pickPill/pickerKeydown generically.
 // `char` is the trigger TEXT ("at " opens the places), `val` maps a match row to the pill value, `find` locates
 // the trigger in the node's text (default: the last `char`).
 const PICKERS = {
@@ -514,6 +511,7 @@ const PICKERS = {
 for (const k in PICKERS) if (PICKERS[k].word) {
   const w = PICKERS[k].word, re = new RegExp('(?:^|\\s)' + w + '\\s', 'gi'), n = w.length + 1;
   PICKERS[k].char = w + ' ';
+  PICKERS[k].ends = new RegExp('(?:^|\\s)' + w + '\\s$', 'i');   // the text before the caret ends in the word: _wordPicker, per Space
   PICKERS[k].find = txt => { let i = -1, m; re.lastIndex = 0; while ((m = re.exec(txt))) i = m.index + m[0].length - n; return i; };
 }
 // Address search as you type: Photon (OSM), whose terms allow typeahead; Nominatim's ban it. Biased toward `near` ([lat, lon]).
@@ -535,6 +533,25 @@ const emptyDraft = () => ({ subs: [], subMoves: {}, content: '', notes: '', impo
 // `skip` prunes one subtree that another effect owns.
 const _touch = (v, skip) => { if (v && typeof v === 'object' && v !== skip) for (const k in v) _touch(v[k], skip); };
 // the composer's grow: the list's entry texts (text → rect) at the tap, the card rows flown from them, the edited block's list rows, the running grow's undo
+// The card's rows matched to where the list draws them (_morphFrom: each flies from there), and the checklist rows the list
+// draws over a screen below the view, from the first such row on: they never fly and skip layout through the open (a
+// 310-item checklist: 16 of the open's first frame's 41 ms), and the close measures one that comes into view. No layout read.
+const _flownRows = card => {
+  let drawn = null;   // the longest text first: 'Buy milk and eggs' never opens from the row 'Buy milk'
+  const src = [];
+  for (const e of card.querySelectorAll('.composer-entries .entry:not(.ghost)')) {
+    // a text the list draws whole is its own longest start: a scan per row of a 310-item checklist was 96k calls, 1.4 MB
+    // of garbage and 7 ms of the open. Else a subtask's text runs on into its chips.
+    const txt = e.querySelector('.entry-txt'), s = txt?.textContent.trim() ?? '';
+    const f = _morphFrom.get(s) ?? (drawn ??= [..._morphFrom].sort((a, b) => b[0].length - a[0].length)).find(d => s.startsWith(d[0]))?.[1];
+    if (f) src.push([e, txt, f]);
+  }
+  const far = new Set(), first = src.find(([e, , f]) => e.matches('.entry.chk') && f.top > 2 * innerHeight)?.[0];
+  for (let n = first; n; n = n.nextElementSibling) if (n.matches('.entry.chk')) far.add(n);
+  if (src.some(([e, , f]) => far.has(e) && f.top <= 2 * innerHeight)) far.clear();   // the card's order isn't the list's
+  return [src, far];
+};
+let _farEarly = null;   // the open's first far row, skipped from the click's own style pass (focus) until the first frame measures
 let _morphFrom = new Map(), _morphMoved = [], _morphRows = [], _morphStop = null, _morphH = new Map();   // _morphH: the card's title and rows' heights in the one-line layout the open measured the offsets in
 // a check's flight to the list's (f, the list's text box and check) from c, the card's, with the text's offset dx dy
 const _chkFit = (f, c, dx, dy) => f.chk && c?.width ? [`${f.chk.x + f.chk.width / 2 - c.x - dx - c.width / 2}px ${f.chk.y + f.chk.height / 2 - c.y - dy - c.height / 2}px`, f.chk.width / c.width] : null;
@@ -615,14 +632,14 @@ const QF_DUE = { today: { verb: 'due', label: 'today', col: 'var(--q-today)' }, 
 const popLeft = (left, w, m = 6) => Math.max(m, Math.min(left, document.documentElement.clientWidth - w));
 const popTop = (top, h, m = 8) => Math.max(m, Math.min(top, innerHeight - h));
 
-
 // Memoize fn() keyed on sig; cap>0 bounds cache size (clear on overflow — stale-version entries never hit).
 // DEP-TOUCH invariant: callers must read reactive deps BEFORE calling _memo so they run on every call.
 const _memo = (map, sig, fn, cap = 0) => { const hit = map.get(sig); if (hit !== undefined) return hit; const out = fn(); if (cap && map.size >= cap) map.clear(); map.set(sig, out); return out; };
 
 const buildByParent = (tasks, sort = true) => {
-  const m = new Map(); for (const t of tasks) { const a = m.get(t.parent_id); a ? a.push(t) : m.set(t.parent_id, [t]); }
-  if (sort) for (const a of m.values()) a.sort((x, y) => (x.position ?? 0) - (y.position ?? 0)); return m;
+  const m = Map.groupBy(tasks, t => t.parent_id);
+  if (sort) for (const a of m.values()) a.sort((x, y) => (x.position ?? 0) - (y.position ?? 0));
+  return m;
 };
 const subLast = (a, b) => (a.overview ? 1 : 0) - (b.overview ? 1 : 0);   // a project view's order: its own rows, then its subprojects
 
@@ -836,7 +853,6 @@ document.addEventListener('alpine:init', () => {
     locPicker: { open: false, frag: '', sel: 0, node: null, at: 0, left: 0, top: 0 },
     needsPicker: { open: false, frag: '', sel: 0, node: null, at: 0, left: 0, top: 0 },
     nbyPicker: { open: false, frag: '', sel: 0, node: null, at: 0, left: 0, top: 0 },
-    _areaFuzzy: null,
     cal: { y: 0, m: 0 },
     projRequired: false,
     pickerQ: '',
@@ -957,13 +973,10 @@ document.addEventListener('alpine:init', () => {
       this.booted = true;   // the Windows app opens a launch's task link only now: byId is empty until here
       if (this.sticky) { this.startAdd(); this.$watch('draft.content', q => this.listQ = q || ''); }   // the title adds AND filters: its text, never its pills
       this._subscribeStore();     // activate realtime sync (no-op on LocalStore/tests)
-      this.gcalSync();   // Google Calendar: a pass on load, every minute and on focus while this browser is connected
-      setInterval(() => this.gcalSync(), 60e3);
-      addEventListener('focus', () => this.gcalSync());
-      this.gmailSync();   // Gmail the same way, on every device
-      setInterval(() => this.gmailSync(), 60e3);
-      addEventListener('focus', () => this.gmailSync());
-      setInterval(() => { if (!document.hidden) this._nowTickV++; const d = isoDate(new Date()); if (d !== this._nowDay) { this._nowDay = d; this._resumeDue(); } if (this._loadFailed) this.reloadAll(); }, 60000);   // keeps the Now-window's now-line/leave-by honest (a hidden tab skips the re-list it forces); _nowDay busts visibleRows on midnight
+      const sync = () => { this.gcalSync(); this.gmailSync(); };   // Google Calendar (while this browser is connected) and Gmail (every device): a pass on load, every minute and on focus
+      sync();
+      addEventListener('focus', sync);
+      setInterval(() => { sync(); if (!document.hidden) this._nowTickV++; const d = isoDate(new Date()); if (d !== this._nowDay) { this._nowDay = d; this._resumeDue(); } if (this._loadFailed) this.reloadAll(); }, 60000);   // keeps the Now-window's now-line/leave-by honest (a hidden tab skips the re-list it forces); _nowDay busts visibleRows on midnight
       if (window.desktopWindow) addEventListener('storage', e => {   // the sticky and composer windows follow the app window's theme live: its write reaches them as this event
         if (e.key === 'adherod.theme' || e.key === 'adherod.colorTheme') { this.colorTheme = savedColorTheme(this.store.theme()); this.setTheme(savedAppearance()); }
       });
@@ -1097,20 +1110,18 @@ document.addEventListener('alpine:init', () => {
           if (next < Infinity) ringTimer = setTimeout(ring, Math.min(next - now, 2 ** 31 - 1));
         };
         Alpine.effect(ring);   // reads this.reminders, this.byId, this.tasks, this.scheduleItems and this.events: an edit reschedules
-        addEventListener('focus', () => { pinged = []; });   // seen: the next Ping starts a new notification
         loadMail();
         loadCalendar();
         // Outlook's calendar read blocks the window (desktop/main.cpp calendarList reads bodies): a focus back from under a minute away keeps it
         addEventListener('blur', () => { away = sent ? 0 : Date.now(); sent = false; });
-        addEventListener('focus', () => { loadMail(); if (Date.now() - away > 60e3) loadCalendar(); away = 0; });
+        addEventListener('focus', () => { pinged = []; loadMail(); if (Date.now() - away > 60e3) loadCalendar(); away = 0; });   // pinged: seen, the next Ping starts a new notification
         setInterval(loadCalendar, 5 * 60e3);   // a meeting booked while the app sits in the tray
       }
-      document.addEventListener('selectionchange', () => this._chkSelTint());   // checklist cross-row selection tint
+      document.addEventListener('selectionchange', () => { this._chkSelTint(); this.liveReveal(); });   // checklist cross-row selection tint, then live field markers
       // An IME owns its keys mid-composition (its Enter converts): no handler may act on them (a title Enter would save the unconverted word).
       document.addEventListener('keydown', e => { if (e.isComposing || e.keyCode === 229) e.stopImmediatePropagation(); }, true);
-      document.addEventListener('keydown', () => { _opened = null; }, true);
       // A paste event can't name the shortcut that fired it — remember ⌘/Ctrl+Shift+V here so chkPaste can honor it.
-      document.addEventListener('keydown', e => { this._rawPaste = (e.metaKey || e.ctrlKey) && e.shiftKey && /^v$/i.test(e.key); }, true);   // any other key clears it
+      document.addEventListener('keydown', e => { _opened = null; this._rawPaste = (e.metaKey || e.ctrlKey) && e.shiftKey && /^v$/i.test(e.key); }, true);   // any other key clears it
       // Decorate on blur; raw text while editing. Pointer focus alone must not interrupt drag selection.
       // chk handlers use item.text (authoritative) not el.textContent (potentially stale on reused elements).
       // focus and blur walk identically — the description hands off to its own handler, a checklist row repaints from the authoritative item.text.
@@ -1147,7 +1158,6 @@ document.addEventListener('alpine:init', () => {
       let outPress = false;
       document.addEventListener('pointerdown', e => { outPress = OVERLAYS.find(([open]) => open(this)) === COMPOSER_LAYER && !e.target.closest?.(inside); }, true);
       document.addEventListener('click', e => { if (outPress && !e.target.closest?.(inside) && this.composer.open) this.closeComposer(); outPress = false; });
-      document.addEventListener('selectionchange', () => this.liveReveal());
       document.addEventListener('mousemove', e => {
         if (!_linkPress || !(e.buttons & 1) || !_linkPress.moved && Math.hypot(e.clientX - _linkPress.x, e.clientY - _linkPress.y) < 4) return;
         const from = _linkPress.from, to = document.caretPositionFromPoint(e.clientX, e.clientY);   // from: a scroll mid-drag keeps the start
@@ -1228,7 +1238,7 @@ document.addEventListener('alpine:init', () => {
         let appH = -1;
         if (app) new ResizeObserver(([e]) => { const h = Math.round(e.contentRect.height); if (!h || h === appH) return; appH = h; if (!_restT) { _win = new WeakMap(); this._reflow(); } }).observe(app);
         // font-display: swap: a boot pass measured (and cached) fallback widths and row heights, and windowed on them
-        document.fonts.ready.then(() => { _fitV++; _fitMemo.clear(); _hCache.clear(); this._reEstimate(); if (!_restT) _win = new WeakMap(); this._fitControls(); this._reflow(); });
+        document.fonts.ready.then(() => { this.fontsIn = true; _fitV++; _fitMemo.clear(); _hCache.clear(); this._reEstimate(); if (!_restT) _win = new WeakMap(); this._fitControls(); this._reflow(); });
       });
     },
     _scrollWindow(app, at) {
@@ -1455,14 +1465,13 @@ document.addEventListener('alpine:init', () => {
 
     // --- Nav ---
     setNav(type, id = null) {
-      const SURF = { calendar: 'plan' };   // legacy type → surface (dropped surfaces fall through to Lists)
       if (type !== this.navSel.type || id !== this.navSel.id) {
         if (this.composer.open) this.closeComposer();
         this.clearSel();   // the edit bar acts on sel: off-screen rows must not ride along
       }
       this._releaseCloseRange(true);
       this.navSel = { type, id };                 // unchanged: legacy navSel.type gates keep working
-      this.surface = SURF[type] || 'lists';       // mirror into the surface layer (list-types → Lists)
+      this.surface = type === 'calendar' ? 'plan' : 'lists';   // mirror into the surface layer: legacy calendar → Plan, list types (and dropped surfaces) → Lists
       if (this.surface === 'lists') {
         if (type !== _listNav.type || id !== _listNav.id) this._glide(this._listScroller(), 0, 0);   // another list starts at its top
         _listNav = this.navSel;
@@ -1484,6 +1493,7 @@ document.addEventListener('alpine:init', () => {
       // An empty composer closes; a non-empty one stays behind the overview.
       if (this.composer.open && !this.draft.content.trim() && !this.draft.notes && !this.draft.on) this.closeComposer();
       this.ovSel = this.surfaceIndex(); this.rollerSel = 0; this.overview = true; this.rollerCenter();
+      if (this.session && !this.chat.listed) loadChats(sbClient()).then(chats => chats && !this.chat.listed && this._setChats(chats));   // the Social tile's newest chats before Social's first visit
     },
     closeOverview() { this.overview = false; this.navPop = this.navRename = null; },   // a ⋯ popover or rename left open must not reappear on the next open
     surfMeta(s) { return SURF_META[s]; },   // label + icon
@@ -2031,12 +2041,10 @@ document.addEventListener('alpine:init', () => {
         : ['overflowY', 'scrollHeight', 'clientHeight', 'scrollTop'];
       for (let n = from; n && n !== to; n = n.parentElement) {
         if (n.nodeType !== 1) continue;
+        const max = n[sz] - n[cl];
+        if (max <= 1) continue;   // size before style: most ancestors don't overflow, so most skip the getComputedStyle
         const o = getComputedStyle(n)[ov];
-        if ((o === 'auto' || o === 'scroll') && n[sz] - n[cl] > 1) {
-          if (!delta) return true;
-          const max = n[sz] - n[cl];
-          if ((delta < 0 && n[pos] > 0) || (delta > 0 && n[pos] < max)) return true;
-        }
+        if ((o === 'auto' || o === 'scroll') && (!delta || delta < 0 && n[pos] > 0 || delta > 0 && n[pos] < max)) return true;
       }
       return false;
     },
@@ -2094,8 +2102,7 @@ document.addEventListener('alpine:init', () => {
     // Where a drag lands: a velocity flick steps one neighbor; else cross the half-way line; clamp to ends. (emil §10)
     snapTarget(dx, w, vx, idx, n) {
       const flick = Math.abs(vx) > 0.5 && Math.abs(dx) > 8;   // px/ms
-      let next = flick ? idx + (vx < 0 ? 1 : -1) : (Math.abs(dx) > w / 2 ? idx + (dx < 0 ? 1 : -1) : idx);
-      return Math.max(0, Math.min(n - 1, next));
+      return Math.max(0, Math.min(n - 1, flick ? idx + (vx < 0 ? 1 : -1) : Math.abs(dx) > w / 2 ? idx + (dx < 0 ? 1 : -1) : idx));
     },
     canvasDown(e) {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -2173,10 +2180,7 @@ document.addEventListener('alpine:init', () => {
       void this.events; void this.pcEvents; void this.gcalEvents; void this.tasks; void this.scheduleItems; void this.blocks; void this.blockDays; void this._rowV;   // the deps of _clGroup and _dayBlocks, read before the memo can skip them
       const day = this._nowDay, key = day + '|' + _calDataV;
       if (_planBox.key === key) return _planBox.html;
-      const timed = it => !it.allDay && it.start.length > 10 && it.start.slice(0, 10) === day;
-      const items = [...(this._clGroup(day, day)[day] || []).filter(it => timed(it) && it.kind !== 'task-deadline'), ...this._dayBlocks(day).filter(timed).map(b => ({ ...b, kind: 'block' }))]
-        .sort((a, b) => a.start.localeCompare(b.start));
-      _planBox = { key, html: items.map(it => {
+      _planBox = { key, html: this._dayTimed(day).map(it => {
         const time = html`<span class="pbt">${this._clTime(it.start)}</span><span class="pbn">${it.title}</span>`;
         if (it.kind === 'event') return html`<div class="pb" style="--tc:${this.clItemColor(it)}">${raw(time)}<svg class="ico pbc"><use href="#i-cal"/></svg></div>`;
         if (it.kind === 'block') return html`<div class="pb" style="--tc:${it.color || 'var(--accent)'}">${raw(time)}</div>`;
@@ -2184,24 +2188,36 @@ document.addEventListener('alpine:init', () => {
       }).join('') };
       return _planBox.html;
     },
+    _dayTimed(day) {   // the day's timed events, task blocks and blocks by start: the All box and the Overview's Plan tile
+      const timed = it => !it.allDay && it.start.length > 10 && it.start.slice(0, 10) === day;
+      return [...(this._clGroup(day, day)[day] || []).filter(it => timed(it) && it.kind !== 'task-deadline'), ...this._dayBlocks(day).filter(timed).map(b => ({ ...b, kind: 'block' }))]
+        .sort((a, b) => a.start.localeCompare(b.start));
+    },
+    ovPlan() {   // the Plan tile: what runs now, then the rest of today, three at most
+      void this.events; void this.pcEvents; void this.gcalEvents; void this.tasks; void this.scheduleItems; void this.blocks; void this.blockDays; void this._nowTickV;   // _dayTimed's deps (its memos skip them)
+      const day = this._nowDay, now = this.clNowMin(), end = it => it._em ?? (it.end.slice(0, 10) > day ? 1440 : this._clMin(it.end));
+      return this._dayTimed(day).filter(it => end(it) > now).slice(0, 3).map(it => {
+        const running = this._clMin(it.start) <= now;
+        return { key: it.kind + it.id + it.start, title: it.title, now: running, at: running ? 'Now' : this._clTime(it.start),
+          color: it.kind === 'block' ? it.color || 'var(--accent)' : it.kind === 'event' ? this.clItemColor(it) : this.pc(this.byId.get(it.id)?.importance) };
+      });
+    },
     // The glyph before the list title: the one its nav row shows (a project its pie, uncolored in --faint).
     navGlyph() {
       const { type, id } = this.navSel;
       if (type === 'all') return html`<svg class="ico" style="color:var(--accent)"><use href="#i-overview"/></svg>`;
-      const p = type === 'project' && this.byId.get(id), l = type === 'area' && this.areas.find(x => x.id === id), f = type === 'filter' && this.activeFilter();
+      const p = type === 'project' && this.byId.get(id), l = type === 'area' && this.areaById(id), f = type === 'filter' && this.activeFilter();
       const it = p ? { kind: 'proj', id, p } : l ? { kind: 'area', l } : f ? { kind: 'filter', f } : type === 'backlog' ? { kind: 'backlog' } : null;
       if (!it) return '';
       const { icon, color = '', progress } = this.navLook(it), c = color || 'var(--faint)';
       return icon === 'prog' ? html`<span class="pring" style="--p:${progress};--pc:${c}"></span>` : html`<svg class="ico" style="color:${c}"><use href="#${icon}"/></svg>`;
     },
     navHeading() {
-      if (this.navSel.type === 'all') return 'All';
-      if (this.navSel.type === 'backlog') return 'Backlog';
-      if (this.navSel.type === 'project') return this.byId.get(this.navSel.id)?.content ?? 'All';
-      if (this.navSel.type === 'area') return this.areas.find(x => x.id === this.navSel.id)?.name ?? 'Area';
-      if (this.navSel.type === 'filter') return this.activeFilter()?.name ?? 'Filter';
-      if (this.surface === 'plan') return 'Calendar';
-      return 'All';
+      const { type, id } = this.navSel;
+      if (type === 'project') return this.byId.get(id)?.content ?? 'All';
+      if (type === 'area') return this.areaById(id)?.name ?? 'Area';
+      if (type === 'filter') return this.activeFilter()?.name ?? 'Filter';
+      return type === 'backlog' ? 'Backlog' : type !== 'all' && this.surface === 'plan' ? 'Calendar' : 'All';
     },
     hasChildren(id) { return this.parentIds.has(id); },
     isOverviewProject(t) { return !!t.overview; },
@@ -2284,7 +2300,7 @@ document.addEventListener('alpine:init', () => {
       if (!this.qfOpen) f.push({ k: 'state', aria: 'showing', col: 'var(--muted)', icos: [this.showCompleted && 'i-check', this.qfArchived && 'i-archive'].filter(Boolean), label: [this.showCompleted && 'Done', this.qfArchived && 'Archived'].filter(Boolean).join(', ') });   // open off narrows the list, so it says so; done/archived beside open stay unsaid lenses
       if (this.qfImp.length) f.push({ k: 'imp', aria: 'importance', cls: 'ls-tok-pri', flag: true, col: this.pc(this.qfImp[0]), label: this.qfImp.map(v => this.impName(v)).join(', ') });   // e.g. Must, Focus; the most important colors it
       if (this.qfAreas.length) {
-        const area = this.areas.find(a => a.id === this.qfAreas[0]), more = this.qfAreas.length - 1;
+        const area = this.areaById(this.qfAreas[0]), more = this.qfAreas.length - 1;
         f.push({ k: 'area', aria: 'area', verb: 'in', dot: true, col: area?.color || this.areaDefault, label: (area?.name || '?') + (more ? ` +${more}` : '') });
       }
       if (this.qfDue) f.push({ k: 'due', aria: 'due', verb: due?.verb ?? '', col: due?.col, label: due?.label });
@@ -2304,7 +2320,7 @@ document.addEventListener('alpine:init', () => {
       for (let i = 1; i <= 5 && over(); i++) lc.classList.add('shed-' + i);
     },
     clearQfFacet(k) { if (k === 'imp') this.qfImp = []; else if (k === 'area') { this.qfAreas = []; _qfGone = []; } else if (k === 'state') this.qfOpen = true; else this.qfDue = null; this._saveView(); },
-    qfFacets() { return this.qfFragments().length; },
+    qfFacets() { return !this.qfOpen + !!this.qfImp.length + !!this.qfAreas.length + !!this.qfDue; },   // qfFragments().length without building them: 8 bindings read it
     sortWord() { return ({ manual: 'hand', due: 'due date', importance: 'importance', deadline: 'deadline', alpha: this.sortDir === 'desc' ? 'z-a' : 'a-z', created: 'date added' })[this.sortBy]; },   // follows the "· sorted by" verb
     // Escalate the ad-hoc sentence into a saved filter; pre-populates the AQL textarea from the live filter state.
     lsSaveFilter() {
@@ -2320,7 +2336,7 @@ document.addEventListener('alpine:init', () => {
       const byId = this.byId, def = this.store.defaultProject(), now = new Date(), byParent = buildByParent(this.tasks, sort && !cmp);
       if (cmp) for (const a of byParent.values()) a.sort(cmp);
       const edMemo = new Map(), pm = this._placedMap();
-      return { mkRow: (t, depth) => this.mkRow(t, depth, byParent, byId, def, now, edMemo, pm), byParent, now, byId };
+      return { mkRow: (t, depth) => this.mkRow(t, depth, byParent, byId, def, now, edMemo, pm), byParent, byId };
     },
     visibleRows() {
       if (this.composerWin) { _secMemo = []; return this._linkRows([], []); }   // no list to show: new list features can't leak into the card's window
@@ -2602,20 +2618,15 @@ document.addEventListener('alpine:init', () => {
     _secKey(g) { return 'sec:' + g.at + ':' + g.key; },
     // Section head: the Done head's own type + count, plus a chevron on the row-chevron column.
     _secLi(g) {
-      const up = g.up ? html`<span class="sec-up"><span>${g.up}</span></span>` : '';
+      const touch = document.documentElement.classList.contains('touch'), up = g.up ? html`<span class="sec-up"><span>${g.up}</span></span>` : '';
       const li = html`<li class="sec-row flex items-center" data-id="${this._secKey(g)}" data-sec="${g.key}" style="order:${g.at * 2 - 1}">`;
+      const pie = g.pct == null ? '' : html`<span class="pring sec-pie" style="--p:${g.pct};--pc:${g.pieColor || (touch ? 'var(--faint)' : 'var(--muted)')}"></span>`;
+      const chev = html`<svg class="ico sec-chev"${raw(g.shut ? ' style="transform:rotate(-90deg)"' : '')}><use href="#i-chev-d"/></svg>`;
+      const label = html`<span class="sec-lbl">${raw(up)}<span class="sec-nm">${g.label}</span></span><span class="sec-ct">${g.count}</span>`;
       // Desktop: the pie sits after the count: the chevron/label column aligns to the row chevron and the Done head
       // (layout-lists asserts it), and a leading pie shifts the label 18px.
-      if (!document.documentElement.classList.contains('touch')) {
-        const pie = g.pct == null ? '' : html`<span class="pring sec-pie" style="--p:${g.pct};--pc:${g.pieColor || 'var(--muted)'}"></span>`;
-        return li + html`<svg class="ico sec-chev"${raw(g.shut ? ' style="transform:rotate(-90deg)"' : '')}><use href="#i-chev-d"/></svg>`
-          + html`<span class="sec-lbl">${raw(up)}<span class="sec-nm">${g.label}</span></span><span class="sec-ct">${g.count}</span>${raw(pie)}<span class="head-rule"></span></li>`;
-      }
       // A phone's head (Things 3): the project's pie, its bold name over a hairline, the fold chevron at the right end.
-      const pie = g.pct == null ? '' : html`<span class="pring sec-pie" style="--p:${g.pct};--pc:${g.pieColor || 'var(--faint)'}"></span>`;
-      return li + pie
-        + html`<span class="sec-lbl">${raw(up)}<span class="sec-nm">${g.label}</span></span><span class="sec-ct">${g.count}</span>`
-        + html`<svg class="ico sec-chev"${raw(g.shut ? ' style="transform:rotate(-90deg)"' : '')}><use href="#i-chev-d"/></svg></li>`;
+      return touch ? li + pie + label + chev + '</li>' : li + chev + label + pie + html`<span class="head-rule"></span></li>`;
     },
     // § Gmail: a pass reads the accounts from his settings (another device may have connected one), then each inbox
     gmailSync() {
@@ -2671,7 +2682,7 @@ document.addEventListener('alpine:init', () => {
     },
     // the receiving account's mark on a mail's picture, once Mail holds more than one source; work mail wears Outlook's blue
     mailBadge(m) {
-      if (this.gmail.length + (this.mail?.some(x => !x.acct) ? 1 : 0) < 2) return null;
+      if (this.gmail.length + (this.mail && _outMail?.length ? 1 : 0) < 2) return null;   // Outlook's rows are the acct-less ones: no per-row scan of the list
       if (!m.acct) return { letter: 'O', color: '#0078d4' };
       const a = this.gmail.find(x => x.address === m.acct);
       return a && { letter: a.address[0].toUpperCase(), color: a.color, photo: a.photo };
@@ -2714,9 +2725,9 @@ document.addEventListener('alpine:init', () => {
     mailWhen(iso) { return new Date(iso).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }) + ', ' + this.fmtTime(iso.slice(11, 16)); },
     // An HTML mail in a frame that runs no script (this page can send mail); pictures from the web load only on the user's click.
     mailView() {
-      const key = this.mailOpened.html + this.mailPics;
-      if (_mailView?.key === key) return _mailView;
-      const doc = new DOMParser().parseFromString(this.mailOpened.html, 'text/html');
+      const src = this.mailOpened.html, pics = this.mailPics;
+      if (_mailView?.src === src && _mailView.pics === pics) return _mailView;   // no concat of the whole mail per binding
+      const doc = new DOMParser().parseFromString(src, 'text/html');
       doc.querySelectorAll('script, iframe, object, embed, form, link, meta, base, title').forEach(el => el.remove());
       for (const el of doc.querySelectorAll('*'))
         for (const { name, value } of [...el.attributes]) if (name.startsWith('on') || /^\s*javascript:/i.test(value)) el.removeAttribute(name);
@@ -2728,7 +2739,7 @@ document.addEventListener('alpine:init', () => {
       }
       const csp = `default-src 'none'; img-src data:${this.mailPics ? ' https:' : ''}; style-src 'unsafe-inline'`;
       const look = 'body { margin: 0; overflow-wrap: break-word; } img { max-width: 100%; height: auto; }';
-      return _mailView = { key, hidden, doc: `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${look}</style>${doc.head.innerHTML}${doc.body.outerHTML}` };
+      return _mailView = { src, pics, hidden, doc: `<!doctype html><meta http-equiv="Content-Security-Policy" content="${csp}"><style>${look}</style>${doc.head.innerHTML}${doc.body.outerHTML}` };
     },
     // The sender's layout, themed into the app. Neutral ink, page and rule colors take the app's, and the
     // app's type everywhere; a dark band (a button, a header) keeps its colors and its text's; in dark, a pale color becomes a
@@ -3151,7 +3162,6 @@ document.addEventListener('alpine:init', () => {
         dueTime,
         loc: this.rowLoc(t),
         locX: t.location?.mode === 'except',   // away-from → negated pin
-
         rels,
         due: dueB,
         dueQ: dueB ? dueQuick(when, now) : '',   // the date word's color bucket
@@ -3412,7 +3422,7 @@ document.addEventListener('alpine:init', () => {
     ringVars(p) { return { '--p': this.projectProgress(p.id, this._kidsOf(p.id)) / 100, '--pc': p.color || 'var(--muted)' }; },   // an object: a :style string would wipe x-show's display:none
     // A row's project pie: every row of one project shares its walk, rebuilt when a task changes.
     _projPie(id) { return _memo(_pies, this._rowV + '|' + id, () => this.projectProgress(id, this._kidsOf(id)) / 100, 500); },   // every task write bumps _rowV
-    projRing(p) { const v = this.ringVars(p); return html`<span class="pring" style="--p:${v['--p']};--pc:${v['--pc']}"></span>`; },
+    projRing(p) { return html`<span class="pring" style="--p:${this._projPie(p.id)};--pc:${p.color || 'var(--muted)'}"></span>`; },   // ringVars' values, its walk memoized per _rowV
     startRename(id) { this.navRename = id; this.navPop = null; },   // the field focuses itself as it renders (index.html)
     async saveRename(p, name) {
       name = name.trim(); this.navRename = null;
@@ -3424,7 +3434,7 @@ document.addEventListener('alpine:init', () => {
     async patchArea(id, fields) { await this._journalRowChange('Edited area', 'area', id, () => this.store.areas.update(id, fields)); this.navPop = null; },
     // The nav settings popover renders at the overview level (not inside the clipping roller) — resolve its entity here.
     navPopProj() { return this.navPop?.type === 'proj' ? this.byId.get(this.navPop.id) : null; },
-    navPopArea() { return this.navPop?.type === 'area' ? this.areas.find(l => l.id === this.navPop.id) : null; },
+    navPopArea() { return this.navPop?.type === 'area' ? this.areaById(this.navPop.id) : null; },
     // Ghost text doubles as find (uFuzzy, as the pickers): .chk-hit floats matches via flex order, nothing moves or hides.
     // Steps don't: they are a sequence, and a typed step is only the next one.
     chkFind() {   // memo per (query, list length): item id → match ranges (null = hit without range info)
@@ -3440,15 +3450,15 @@ document.addEventListener('alpine:init', () => {
     chkHl(c) { const r = this.chkFind()?.get(c.id); return r?.length ? markTitle(c.text, r, c.text.length) : _memo(_chkHtml, c.text, () => chkLiveRender(c.text), 1000); },
     async deleteArea(id) {
       this.navPop = null;
-      if (!this.areas.some(a => a.id === id)) return;
+      if (!this.areaById(id)) return;
       if (!await this.perform('Deleted area', { kind: 'delete', target: 'area', id })) return false;   // a failed delete keeps the user on the area
       if (this.navSel.type === 'area' && this.navSel.id === id) this.setNav('all');
       return true;
     },
-    descendantCount(id) { return id ? descendantIds(this.tasks, id).length - 1 : 0; },   // tasks INSIDE (excl. the project itself)
+    descendantCount(id) { return id ? descendantIds(this.tasks, id, this._kidsOf(id)).length - 1 : 0; },   // tasks INSIDE (excl. the project itself)
     delTargets() { return this.delAsk ? this.filteredProjects(this.delAsk.id) : []; },
     // the dialog's default, always a row it lists: the parent, else the default project, else its first
-    _delDefault(id) { const list = this.filteredProjects(id), parent = this.byId.get(id)?.parent_id; return (list.find(p => p.id === parent) ?? list.find(p => p.id === this.store.defaultProject()) ?? list[0])?.id ?? null; },
+    _delDefault(id) { const list = this.filteredProjects(id), parent = this.byId.get(id)?.parent_id; return (list.find(p => p.id === parent) ?? list.find(p => p.id === this._defId) ?? list[0])?.id ?? null; },
     enterDel() { const top = this.pickerQ.trim() ? this.delTargets()[0] : this.byId.get(this.delAsk.target); if (top) { this.delAsk.target = top.id; this.confirmDelete(); } },   // Enter takes the top match, as the composer's picker does
     // Merge into… and Delete… open the one project dialog; a merge is a delete that moves its tasks, so it offers no "Delete them too"
     startDeleteProject(id, merge = false) {
@@ -3551,10 +3561,10 @@ document.addEventListener('alpine:init', () => {
     fullGrow(g) {
       const card = g.firstElementChild; if (!card) return [g.scrollHeight, 0, 0];
       g.style.transition = card.style.transition = 'none'; card.style.height = 'auto'; g.classList.add('grown');
-      const cs = getComputedStyle(card), mt = parseFloat(cs.marginTop), ch = card.offsetHeight, h = ch + mt + parseFloat(cs.marginBottom);
+      const cs = getComputedStyle(card), mt = parseFloat(cs.marginTop), ch = card.offsetHeight, h = ch + mt + parseFloat(cs.marginBottom), fill = [cs.backgroundColor, cs.boxShadow];
       g.classList.remove('grown'); card.style.height = ''; cs.paddingTop;   // restyle un-grown while transitions are still held
       g.style.transition = card.style.transition = '';
-      return [h, mt, ch];   // and the grown card's own box: the un-grown margins are others
+      return [h, mt, ch, ...fill];   // and the grown card's own box (the un-grown margins are others) and fill
     },
     // The row becomes the card: opaque from the tap (no crossfade, no double title); fill, indent and gap tween from the row's
     // to the card's; subtask and checklist rows fly from where the list drew them. `grow` is a getter: read at rAF time.
@@ -3575,18 +3585,27 @@ document.addEventListener('alpine:init', () => {
         for (const s of lined) { _uncut(s.x); s.x.style.mask = ''; }
         unhold?.();
         firstFar?.classList.remove('far');
-        const g = grow(); g?.classList.remove('morph'); if (g?.firstElementChild) g.firstElementChild.style.clipPath = '';
+        _farEarly?.classList.remove('far');
+        _farEarly = null;
+        const g = grow(); g?.classList.remove('morph', 'flat'); if (g?.firstElementChild) g.firstElementChild.style.clipPath = '';
+        if (g) delete g._lack;
       };
       const settle = () => {   // to auto; the list re-windows once, here
         stop(); this.growH = null; this.clip = false; this._reflow();
         // rows the open never laid out sit at the placeholder height until drawn: laid out once at idle they keep their
         // own, or the close lays them out above the view and the rows in it drop by the difference (a 310-item
-        // checklist: 3451 px) ceiling: one layout of every skipped row (a 310-item checklist: 21 ms, after the motion);
-        // revisit if a key typed right after an open lags
+        // checklist: 3451 px). A few rows a frame: all at once, a 310-item checklist's 169 skipped rows were one 18 ms frame
+        // ceiling: a close in the passes' ~130 ms measures the rows not drawn yet at their placeholder, revisit if an Escape right after an open jumps
         if (_morphMoved.some(m => !m[1])) _idle(() => {
-          const g = grow();
-          g?.classList.add('sizing');
-          requestAnimationFrame(() => requestAnimationFrame(() => g?.classList.remove('sizing')));   // drawn through a frame: a size is remembered when drawn, not on a forced layout
+          const left = [];
+          for (let n = firstFar; n; n = n.nextElementSibling) if (n.matches('.entry.chk')) left.push(n);
+          const step = (was = []) => {
+            for (const e of was) e.classList.remove('sizing');
+            const now = left.splice(0, 24);
+            for (const e of now) e.classList.add('sizing');
+            if (now.length) requestAnimationFrame(() => requestAnimationFrame(() => step(now)));   // drawn through a frame: a size is remembered when drawn, not on a forced layout
+          };
+          step();
         });
       };
       // Each step bails once a re-open/close supersedes THIS open (`_t`): a stale measure strips the live
@@ -3602,6 +3621,7 @@ document.addEventListener('alpine:init', () => {
         const rt = row?.querySelector('.title'), ct = card.querySelector('.composer-title');
         const lift = rt && ct ? rt.getBoundingClientRect().top - ct.getBoundingClientRect().top : 0;
         card.style.setProperty('--from', start + 'px');   // on the card, not :root (restyles the whole page) nor the grow or its li (their :style bindings rewrite the attribute)
+        g.querySelector(':scope > .grow-box').style.setProperty('--from', start + 'px');   // and on the flat grow's box, the card's sibling
         // opaque from the first frame, or the bar rising under it shows through: the row's fill over the page's --bg
         // ceiling: ignores the page's top wash (a few levels off near the top), revisit if a top row's first frame shows a box
         card.style.setProperty('--from-bg', `color-mix(in srgb, rgb(${r} ${gr} ${b}) ${a * 100}%, var(--bg))`);
@@ -3610,17 +3630,11 @@ document.addEventListener('alpine:init', () => {
         // the row's notes line flies to the description, as a subtask or checklist row flies to its entry
         const dl = row?.querySelector('.row2 .desc-line'), desc = dl && card.querySelector('.desc'), db = desc?.getClientRects().length && dl.getBoundingClientRect();
         const src = db ? [[desc, desc, { ...db.toJSON(), fs: parseFloat(getComputedStyle(dl).fontSize), ink: _inkTop(dl) - db.top, one: true }]] : [];
-        const drawn = [..._morphFrom].sort((a, b) => b[0].length - a[0].length);   // the longest text first: 'Buy milk and eggs' never opens from the row 'Buy milk'
-        for (const e of card.querySelectorAll('.composer-entries .entry:not(.ghost)')) {
-          const txt = e.querySelector('.entry-txt'), s = txt?.textContent.trim() ?? '', f = drawn.find(([k]) => s.startsWith(k))?.[1];   // a subtask's text runs on into its chips
-          if (f) src.push([e, txt, f]);
-        }
-        // checklist rows the list draws over a screen below the view never fly: they skip layout from before .morph lays every
-        // row out (a 310-item checklist: 16 of this frame's 41 ms), and the close measures one that comes into view
-        firstFar = src.find(([e, , f]) => e.matches('.entry.chk') && f.top > 2 * innerHeight)?.[0] ?? null;
-        const farRows = new Set();
-        for (let n = firstFar; n; n = n.nextElementSibling) if (n.matches('.entry.chk')) farRows.add(n);
-        if (src.some(([e, , f]) => farRows.has(e) && f.top <= 2 * innerHeight)) { firstFar = null; farRows.clear(); }   // the card's order isn't the list's
+        const [rows, farRows] = _flownRows(card);
+        src.push(...rows);
+        firstFar = farRows.values().next().value ?? null;
+        if (_farEarly !== firstFar) _farEarly?.classList.remove('far');
+        _farEarly = null;
         firstFar?.classList.add('far');
         card.style.transition = 'none'; g.classList.add('morph'); card.offsetHeight; card.style.transition = '';   // the row's box at once, not a glide to it
         row?.classList.add('morph-hide');
@@ -3649,6 +3663,21 @@ document.addEventListener('alpine:init', () => {
           const ck = e.querySelector('.entry-chk > *, .chk-rect');
           return { high: e.getBoundingClientRect().height, r: txt.getBoundingClientRect(), ink: _inkTop(txt), ck, c: ck?.getBoundingClientRect() };
         });
+        // the card's parts where the un-grown card holds them, from the grow's corner: the flat grow (next frame) slides each from here
+        // (a desktop's action bar rides the grow's foot instead: it's positioned on the grow)
+        const flown = new Set(src.map(([e]) => e)), acts = card.querySelector('.composer-actions');
+        const acs = acts && getComputedStyle(acts), rides = acs?.position === 'absolute' ? acts : null;
+        const reach = rides && parseFloat(acs.bottom) + 28;   // how far up from the grow's foot the bar's cut sits (28 = the card's first row)
+        const parts = [card.querySelector('.type-tog'), ...card.querySelectorAll('.composer-body > :not(.composer-dock), .composer-dock > *')].filter(x => x && x !== rides && !flown.has(x) && x.getClientRects().length);
+        const g0 = g.getBoundingClientRect(), fromBg = getComputedStyle(card).backgroundColor;
+        const was = parts.map(x => { const b = x.getBoundingClientRect(); return [b.left - g0.left, b.top - g0.top]; });
+        // and what sits under the grow on screen: the flat grow lays it out a whole card lower at once and slides it up to there
+        const sc0 = this._editScroller(), foot = sc0 ? sc0.getBoundingClientRect().bottom : innerHeight, li = g.parentElement;
+        const shows = x => { const b = x.getBoundingClientRect(); return b.height > 0 && b.top >= g0.bottom - 1 && b.top < foot; };
+        const under = [...li.parentElement.querySelectorAll(':scope > .rows > *, :scope > :not(.rows)')].filter(x => x !== li && shows(x));
+        for (let a = li.parentElement; a.parentElement && a !== sc0; a = a.parentElement) {
+          for (let n = a.nextElementSibling; n; n = n.nextElementSibling) if (shows(n)) under.push(n);
+        }
         src.forEach(([e, txt, f, k], i) => {
           const { high, r, ink, ck, c } = at[i];
           _morphH.set(e, high);   // before a description, its own box, scales
@@ -3680,15 +3709,60 @@ document.addEventListener('alpine:init', () => {
         requestAnimationFrame(() => {
           if (this._t !== t) return;
           for (const s of lined) _uncut(s.x);   // the card grows to its height as-if-wrapped
-          const [full, mt, ch] = this.fullGrow(g);
+          const [full, mt, ch, bg, sh] = this.fullGrow(g);
           firstFar?.classList.add('far');
           this.growH = full; this.grown = true;   // anchoring stays off until the settle: on mid-grow it holds the caret's row where it sat before the cut
           const o = { duration: dur, easing: _openEase };
+          // rows flying: the grow and its card take their grown layout now and no frame of the flight lays out the card again
+          // (styles.css .flat): the height grow runs on .grow-box alone. Each part slides from where the un-grown card held it,
+          // each row flies from its row less what its part rides, what sits under the grow slides up from where the height grow
+          // had it; the box's top and fill, each part's cut and the bar follow that height in keyframes. Nothing flying (a
+          // phone's card) keeps the height grow.
+          const flat = _morphMoved.length > 0,
+           start2 = new Map(), deep = new Map();
+          if (flat) {
+            card.style.transition = 'none'; g.classList.add('grown', 'flat');
+            g.style.height = full + 'px';   // the binding writes the same after the flush
+            card.style.transition = '';
+            for (const [e, , txt] of _morphMoved) e.style.translate = txt.style.scale = txt.style.translate = '';
+            const g1 = g.getBoundingClientRect(), dx = g1.left - g0.left, dy = g1.top - g0.top;   // the list's glide since the last frame
+            // in device pixels: a sliding part is drawn at its own place and then moved, so a half-pixel slide puts its text a
+            // pixel off where the un-grown card drew it
+            const snap = v => Math.round(v * devicePixelRatio) / devicePixelRatio;
+            const off = parts.map((x, i) => { const b = x.getBoundingClientRect(); return [snap(was[i][0] + g1.left) - snap(b.left), snap(was[i][1] + g1.top) - snap(b.top)]; });
+            const cardTop = card.getBoundingClientRect().top, low = parts.map(x => x.getBoundingClientRect().bottom - cardTop);   // each part's foot on the card
+            for (const [e, , txt, , , , , , , f] of _morphMoved) if (!far.has(txt)) {
+              const b = txt.getBoundingClientRect(), [cx, cy] = off[parts.findIndex(p => p.contains(e))] ?? [0, 0];
+              start2.set(e, `${f.left + dx - b.left - cx}px ${f.top + dy - b.top - cy}px`);
+            }
+            for (const s of lined) deep.set(s.x, s.x.offsetHeight);
+            // after the reads: a running animation moves what's measured
+            for (const x of under) anims.push(x.animate({ translate: [`0px ${start - full}px`, '0px 0px'] }, o));
+            // the height grow at progress p (keyframes run on the eased progress, so a piecewise-linear value is exact)
+            const span = Math.max(1, full - start), room = full - ch, high = p => start + span * p;
+            const box = p => Math.max(start, high(p) - room);   // .morph's card: max(--from, 100% - --room)
+            const keys = (...ps) => [...new Set([0, ...ps.filter(p => p > 0 && p < 1), 1])].sort((a, b) => a - b);
+            const fo = { ...o, fill: 'forwards' };   // held to the settle, 20 ms on
+            anims.push(g.querySelector(':scope > .grow-box').animate(keys(room / span).map(p => ({ offset: p, top: mt * p + 'px',
+              ...p === 0 && { backgroundColor: fromBg, boxShadow: 'none' }, ...p === 1 && { backgroundColor: bg, boxShadow: sh } })), { ...fo, pseudoElement: '::after' }));
+            // what the height grow would still lack this frame: the open's glide (_showComposer, _glide) aims as if the grow had it
+            const box0 = anims.at(-1);
+            g._lack = () => span * (1 - (box0.effect.getComputedTiming().progress ?? 1));
+            // each part slides and is cut at the height grow's card foot (card coordinates: its box less the margin still to come);
+            // cut per part, not on the card: a clip there would cut the bar riding the grow's foot, under the card
+            const foot = p => box(p) - mt * (1 - p);
+            parts.forEach((x, i) => anims.push(x.animate(keys(room / span).map(p => ({ offset: p, translate: `${off[i][0] * (1 - p)}px ${off[i][1] * (1 - p)}px`,
+              clipPath: `inset(-100vmax -100vmax ${low[i] + off[i][1] * (1 - p) - foot(p)}px -100vmax)` })), o)));
+            if (rides) {   // styles.css .morph .composer-actions: on the grow's foot, cut above the card's first box
+              anims.push(rides.animate(keys(reach / span).map(p => ({ offset: p, translate: `0px ${high(p) - full}px`, clipPath: `inset(${Math.max(0, start + reach - high(p))}px -100vmax -100vmax)` })), fo));
+            }
+          }
           // the box opens from the row's line (its first, up to the list's cut) to its lines on the flight's own ease, so what's
           // under it rides straight to its place; the rest fades in behind the opening edge
           for (const s of lined) if (!far.has(s.x)) {
             s.x.style.mask = _lineMask(s);
-            anims.push(s.x.animate({ height: [s.one + 'px', s.high + 'px'], overflow: ['hidden', 'hidden'] }, o),
+            const h = deep.get(s.x);   // flat: its full height cut to the height grow's live one
+            anims.push(flat ? s.x.animate({ clipPath: [`inset(0 0 ${h - s.one}px 0)`, `inset(0 0 ${h - s.high}px 0)`] }, o) : s.x.animate({ height: [s.one + 'px', s.high + 'px'], overflow: ['hidden', 'hidden'] }, o),
               s.x.animate([{ '--tail': 0 }, { '--tail': 0, offset: .2, easing: 'ease-out' }, { '--tail': 1 }], dur));
           }
           for (const r of sub) anims.push(r.animate(_fold(r).map((k, i) => ({ ...k, opacity: 1 - i })), { ...o, fill: 'forwards' }));
@@ -3702,7 +3776,7 @@ document.addEventListener('alpine:init', () => {
           }
           for (const [e, d, txt, k, lift] of _morphMoved) if (!far.has(txt)) {
             e.style.translate = txt.style.scale = txt.style.translate = '';
-            anims.push(e.animate({ translate: [d, '0px 0px'] }, o), txt.animate({ scale: [k, 1], ...e !== txt && { translate: [`0px ${lift}px`, '0px 0px'] } }, o),
+            anims.push(e.animate({ translate: [start2.get(e) ?? d, '0px 0px'] }, o), txt.animate({ scale: [k, 1], ...e !== txt && { translate: [`0px ${lift}px`, '0px 0px'] } }, o),
               e.animate([{ backgroundColor: 'transparent', offset: 0 }], o));   // the zebra band: the list has none
           }
           for (const el of fade) { el.style.opacity = ''; anims.push(el.animate({ opacity: [0, 1] }, { duration: dur * .5, delay: dur * .35, easing: 'ease-out', fill: 'backwards' })); }
@@ -3886,6 +3960,10 @@ document.addEventListener('alpine:init', () => {
         // A task that already has entries opens with the caret in its "new item" ghost: you add to a list more than rename it.
         const kids = this.shownSubs().length, ghost = (kids || this.editing && (this.draft.checklist.length || this.editing === this.jotted)) && !this.notesHidden() && this._ghostEl(kids ? 'sub' : 'chk');
         const c = ghost || this.$refs.content;
+        // the rows the grow will skip, skipped already by the style pass focus forces here
+        const card = !wasOpen && _morphStop && this.$refs.grow?.firstElementChild;
+        _farEarly = card ? _flownRows(card)[1].values().next().value ?? null : null;
+        _farEarly?.classList.add('far');
         // Default focus must not steal a click/Tab that reached the composer before this deferred callback,
         // nor land in a session an Escape already closed (a stall queues input ahead of this callback).
         if (c && this._live(d) && (document.activeElement === focusBefore || !this.$refs.composer.contains(document.activeElement))) {
@@ -3906,10 +3984,11 @@ document.addEventListener('alpine:init', () => {
         // node reports an all-zero rect, which drags the list to the top.
         const cr = comp.getBoundingClientRect();
         if (!this.composer.open || !comp.isConnected || !cr.height) return sc.scrollTop;
-        const sr = sc.getBoundingClientRect(), H = this._seenH(sc), top = sc.scrollTop + cr.top - sr.top - 8, lift = top + cr.height - H + 20, aim = top - pad;
+        const high = cr.height - (this.$refs.grow?._lack?.() ?? 0);   // a flat grow is laid out whole from its first frame
+        const sr = sc.getBoundingClientRect(), H = this._seenH(sc), top = sc.scrollTop + cr.top - sr.top - 8, lift = top + high - H + 20, aim = top - pad;
         // taller than the viewport → sit on its top; otherwise the start, clamped so it's all in. Absolute, never the live scrollTop
         // (the easing pulls back from it every frame, a ±12px wobble) nor a bare start: one that hid it bounces the glide back there.
-        return cr.height > H ? aim : Math.min(aim, lift > start + 16 ? lift : start);
+        return high > H ? aim : Math.min(aim, lift > start + 16 ? lift : start);
       }, 420, this.$refs.grow);   // outlasts the 220ms grow, so the target is still live for the whole of it
     },
     // Imperative edit styling (no list rebuild): crossfade height on the edited row + hide its subtree. Run on
@@ -3976,19 +4055,14 @@ document.addEventListener('alpine:init', () => {
     projName(id) { return this.byId.get(id)?.content || ''; },
     projNamed(name) { const n = name.toLowerCase(), all = this.tasks.filter(t => t.overview && !t.archived_at && t.content.toLowerCase() === n); return all.find(t => !t.parent_id) ?? all[0]; },   // a typed #name files under the project it names, top level first, never a twin of a nested one
     isDefaultProj(id) { return !!id && id === this._defId; },
-    pickIsDefault() { return this.draft.project_id ? this.draft.project_id === this.store.defaultProject() : !this.draft.project; },
+    pickIsDefault() { return this.draft.project_id ? this.isDefaultProj(this.draft.project_id) : !this.draft.project; },
     pickProj() {
       const p = this.draft.project;
       return this.draft.project_id || !p ? this.byId.get(this.draft.project_id || this._defId)   // no name → the default project, by its cached id (O(1))
         : this.tasks.find(x => x.content === p && x.parent_id === null);
     },
     projPickColor() { const c = this.pickProj()?.color; return c ? 'color:' + c : ''; },
-    listTintCol() {
-      if (this.navSel.type === 'project') return this.byId.get(this.navSel.id)?.color || null;
-      if (this.navSel.type === 'area') return this.areas.find(x => x.id === this.navSel.id)?.color || null;
-      if (this.navSel.type === 'filter') return this.filters.find(x => x.id === this.navSel.id)?.color || null;
-      return null;
-    },
+    listTintCol() { const { type, id } = this.navSel; return (type === 'project' ? this.byId.get(id) : type === 'area' ? this.areaById(id) : this.activeFilter())?.color || null; },
     // the list's color: styles.css .app.tinted paints the canvas (desk) or the sheet (phone) with it; the filter chips take it too
     listTintStyle() { const col = this.listTintCol(); return col ? `--list-tint:${col}` : ''; },
     areaObjs(ids) { const areas = byIdIn(this.areas); return (ids || []).map(id => areas.get(id)).filter(Boolean); },
@@ -4285,7 +4359,7 @@ document.addEventListener('alpine:init', () => {
       this.dragEnd();
       const t = this.byId.get(dragId); if (!t) return;
       if (kind === 'area') {   // areas are tags (many-to-many) — add the tag, keep existing
-        if (this.sel.includes(dragId)) return this.selAddArea(this.areas.find(a => a.id === id), true);   // a carried selection tags as the edit bar
+        if (this.sel.includes(dragId)) return this.selAddArea(this.areaById(id), true);   // a carried selection tags as the edit bar
         const tags = t.area_ids || [];
         if (tags.includes(id)) return;
         await this.perform('Tagged', { target: 'task', kind: 'update', id: dragId, after: { area_ids: [...tags, id] } });
@@ -4339,7 +4413,7 @@ document.addEventListener('alpine:init', () => {
     _glide(sc, to, ms = 340, grow = null) {
       if (!sc) return; this._userAt(sc);   // arm the hand-wins listeners
       sc._growGlide?.finish();
-      const at = () => { const v = typeof to === 'function' ? to() : to; return Math.max(0, Math.min(sc.scrollHeight - sc.clientHeight, v)); };
+      const at = () => { const v = typeof to === 'function' ? to() : to; return Math.max(0, Math.min(sc.scrollHeight - (grow?._lack?.() ?? 0) - sc.clientHeight, v)); };
       // Zero motion isn't zero protection: grow/collapse still reflow and scroll anchoring still drifts, so at scale 0 the
       // glide JUMPS to the target, then re-asserts the LIVE target each frame for the RAW duration.
       const zero = !ms || this.reduceMotion();
@@ -4365,12 +4439,14 @@ document.addEventListener('alpine:init', () => {
       // Height transitions are laid out AFTER rAF. Read/scroll in their ResizeObserver delivery,
       // using the same frame timestamp, so the live target and easing see this frame's geometry once.
       const state = sc._growGlide = { sizing: false, ended: null, now: t0, scrollAt: null, fit: null, finish: null };
+      // a flat grow (_growOpen) keeps its height: its box grows instead, read here the same way
+      const box = grow.querySelector(':scope > .grow-box') ?? grow;
       const flush = () => {
         if (state.scrollAt !== null) { const at = state.scrollAt; state.scrollAt = null; this._scrollWindow(sc, at); }
         if (state.fit) { const fit = state.fit; state.fit = null; fit(); }
       };
       const transition = e => {
-        if (e.target !== grow || e.propertyName !== 'height') return;
+        if (e.target !== grow && e.target !== box || e.propertyName !== 'height') return;
         state.sizing = true;
         state.ended = e.type === 'transitionrun' ? null : document.timeline.currentTime;
       };
@@ -4387,6 +4463,7 @@ document.addEventListener('alpine:init', () => {
         if (state.ended !== null) state.sizing = false;
       });
       observer.observe(grow);
+      observer.observe(box);
       for (const type of events) grow.addEventListener(type, transition);
       motion.run(sc, now => {
         state.now = now;
@@ -4451,7 +4528,7 @@ document.addEventListener('alpine:init', () => {
       if (!this.hasChildren(id)) return false;
       const task = this.byId.get(id); if (!task) return false;
       this.pickerQ = '';
-      this.delAsk = { kind: 'task', id, source, mode: 'move', target: this._delDefault(id), name: task.content || '', count: descendantIds(this.tasks, id).length - 1 };
+      this.delAsk = { kind: 'task', id, source, mode: 'move', target: this._delDefault(id), name: task.content || '', count: this.descendantCount(id) };
       return true;
     },
     closeComposer(saved = false) {   // → a promise of the collapse's end (a save times its reveal off it)
@@ -4553,10 +4630,9 @@ document.addEventListener('alpine:init', () => {
         durMin: min,
         project: this.projName(t.parent_id) || null, project_id: t.parent_id || null, areas: [...(t.area_ids || [])], goal_ids: [...(t.goal_ids || [])], checklist: (t.checklist || []).map(c => ({ ...c })), checklist_plain: !!t.checklist_plain, task_type: t.task_type ?? null, recurrence: t.recurrence ? JSON.parse(JSON.stringify(t.recurrence)) : null,
         location: t.location ? { ...t.location, ids: [...(t.location.ids || [])] } : { mode: 'any', ids: [] }, place: t.place || '',
-        reminders: userReminders(this.reminders, t.id).map(r => ({ ...r })), subs: this._subsOf(t.id),
+        reminders: userReminders(this.reminders, t.id).map(r => ({ ...r })), subs: this.childTasks(t.id).map(c => ({ id: c.id, done: !!c.completed_at })),   // its subtask rows as stored
       };
     },
-    _subsOf(id) { return this.childTasks(id).map(c => ({ id: c.id, done: !!c.completed_at })); },   // a draft's subtask rows as stored
     _inPanel() { return this.surface === 'plan' && this.clSideVisible(); },   // the calendar's panel hosts the composer itself
     _inBar() { return this.bar && this.narrow && (this.surface === 'lists' || this.phoneThread()); },   // …and the jot bar every task: a new one, its steps, an edit
     kaEdit() { return !!this.editing && this.editing !== this.jotted && this._inBar(); },   // KA-edit: a tapped task, its list and steps on a subline
@@ -4565,8 +4641,7 @@ document.addEventListener('alpine:init', () => {
     goToTask(t) {
       if (!t || this._inPanel()) return false;
       if (this.surface === 'lists' && this.rowIndexOf(t.id) >= 0) return false;
-      let root = t, seen = new Set();
-      while (root.parent_id && !seen.has(root.id)) { seen.add(root.id); const p = this.byId.get(root.parent_id); if (!p) break; root = p; }
+      const root = this.byId.get(this._chain(t.parent_id).at(-1)) ?? t;
       const inProj = this.isOverviewProject(root) && root.id !== this.store.defaultProject();
       this.setNav(inProj ? 'project' : 'all', inProj ? root.id : null);   // setNav also moves the surface to Lists
       return true;
@@ -4657,14 +4732,17 @@ document.addEventListener('alpine:init', () => {
     remLeadTap(r) { if (isRepeating(r)) r.paused = !r.paused; else this.remCycleSev(r); },
     remLabel() { const n = this.draft.reminders.length; return n ? String(n) : 'Remind'; },
     // The setter edits a copy (remEd): Done and Add write it back, Back and Esc drop it; leaving any other way keeps a change (remKeep).
-    remOpen(r) { this.remGo(() => this.remEd = { r: JSON.parse(JSON.stringify(r)), id: r.id, at: r.at, was: JSON.stringify(r) }); },
-    remNew() { this.remGo(() => { const r = this._remRow({ anchor: 'absolute', at: this._remNewAt() }); this.remEd = { r, id: null, was: JSON.stringify(r) }; }); },
+    // evMonth = false: the setter opens on its Day chips; the swap is instant, as every pop is; the title row stays
+    remOpen(r) { this.evMonth = false; this.remEd = { r: JSON.parse(JSON.stringify(r)), id: r.id, at: r.at, was: JSON.stringify(r) }; },
+    remNew() { this.evMonth = false; const r = this._remRow({ anchor: 'absolute', at: this._remNewAt() }); this.remEd = { r, id: null, was: JSON.stringify(r) }; },
     _remNewAt() { const d = new Date(); d.setDate(d.getDate() + 1); return suggestionsFor(this._draftTaskShape()).find(s => s.at)?.at || isoDate(d) + 'T09:00'; },   // the morning it's due, else tomorrow's
-    remBack() { this.remGo(() => this.remEd = null); },
+    remBack() { this.evMonth = false; this.remEd = null; },
     remDone() {
       const { r, id } = this.remEd, list = this.draft.reminders, i = list.findIndex(x => x.id === id);
       if (this.remPassed(r)) return;
-      this.remGo(() => { if (i < 0) list.push(r); else list[i] = r; this.remEd = null; });
+      this.evMonth = false;
+      if (i < 0) list.push(r); else list[i] = r;
+      this.remEd = null;
     },
     remKeep() {
       const ed = this.remEd;
@@ -4673,7 +4751,7 @@ document.addEventListener('alpine:init', () => {
       if (i < 0) list.push(ed.r); else list[i] = ed.r;
       this.remEd = null;
     },
-    remDelete() { const id = this.remEd.id; this.remGo(() => { this.remDrop(id); this.remEd = null; }); },
+    remDelete() { this.evMonth = false; this.remDrop(this.remEd.id); this.remEd = null; },
     // At a time | Before or after: the time it had waits in remEd for a switch back.
     remMode(rel) {
       const ed = this.remEd, r = ed.r;
@@ -4729,10 +4807,6 @@ document.addEventListener('alpine:init', () => {
       const names = [...new Set(hits.map(o => this.byId.get(o.ref_id).content))].join(', ');
       return (hits.length > 1 ? hits.length + ' other reminders go off then: ' : 'Another reminder goes off then: ') + names + '.';
     },
-    remGo(change) {   // the swap is instant, as every pop is; the title row stays
-      this.evMonth = false;   // the setter opens on its Day chips
-      change();
-    },
     // Create-then-delete: a reconcile never leaves fewer reminders than the user authored. It removes only what the draft dropped
     // from `base` (what the composer opened with): one another tab added since was never on screen. A removal joins the save's
     // journal ops `j`, so ⌘Z brings it back; its Bin copy is stored first and, once `j` is journaled (`drops`), stays a Bin row.
@@ -4787,7 +4861,7 @@ document.addEventListener('alpine:init', () => {
           return i < 0 ? null : { ...t, _s: (t.title.toLowerCase().startsWith(q) ? 0 : 1) + i / 100 };
         }).filter(Boolean).sort((a, b) => a._s - b._s) : [];
         const docs = this.store.search(query, 50).map(r => {     // tasks/projects/areas from the fuzzy corpus
-          const obj = r.type === 'area' ? this.areas.find(x => x.id === r.id) : this.byId.get(r.id);
+          const obj = r.type === 'area' ? this.areaById(r.id) : this.byId.get(r.id);
           return obj ? { ...r, obj } : null;
         }).filter(Boolean);
         const kind = { project: 0, area: 1, task: 2 };   // places and commands, projects, areas, then tasks (Things' Quick Find); each keeps its rank
@@ -4934,10 +5008,6 @@ document.addEventListener('alpine:init', () => {
       this.tpop = false;   // the time pop goes with it: its .outside skips the same detached targets
     },
     // Unified calendar pop (due / plan-nav), mode set by `pop`
-    calDayClassFor(c, ci) {
-      if (this.pop === 'due') return this.calDayClass(c, ci);
-      return { out: !c.cur, today: c.today, sel: this.clPopSel(c.iso), hot: this.clPopHot(c.iso) };
-    },
     calDayClickFor(c) {
       if (this.pop === 'due') this.calDayTap(c);
       else this.clPickDate(c.iso);
@@ -4952,7 +5022,7 @@ document.addEventListener('alpine:init', () => {
       if (grid._days !== days) { grid._days = days; for (const b of [...grid.getElementsByClassName('cal-day')]) b.remove(); grid.insertAdjacentHTML('beforeend', days); }
       const els = grid.getElementsByClassName('cal-day');
       cells.forEach((c, i) => {
-        const on = this.calDayClassFor(c, i), cls = 'cal-day ' + Object.keys(on).filter(k => on[k]).join(' '), b = els[i], tab = c.iso === stop ? 0 : -1;
+        const on = due ? this.calDayClass(c, i) : { out: !c.cur, today: c.today, sel: this.clPopSel(c.iso), hot: this.clPopHot(c.iso) }, cls = 'cal-day ' + Object.keys(on).filter(k => on[k]).join(' '), b = els[i], tab = c.iso === stop ? 0 : -1;
         if (b.className !== cls) b.className = cls;
         if (b.tabIndex !== tab) b.tabIndex = tab;
       });
@@ -5034,15 +5104,7 @@ document.addEventListener('alpine:init', () => {
       const dx = popLeft(r.left, r.width + m, m) - r.left;   // the fixed pops' clamp, as a delta
       if (dx) el.style.transform = `translateX(${Math.round(dx)}px)`;
     },
-    projectPath(p, sep = ' / ') {
-      const parts = []; const seen = new Set(); let cur = p;
-      while (cur && !seen.has(cur.id)) {
-        seen.add(cur.id);
-        parts.unshift(cur.content);
-        cur = this.byId.get(cur.parent_id);
-      }
-      return parts.join(sep);
-    },
+    projectPath(p) { return this._chain(p?.id).reverse().map(id => this.byId.get(id).content).join(' / '); },
     // uFuzzy-ranked + subsequence fallback for short fragments; shared picker search
     pickerMatches(candidates, query = this.pickerQ) {
       const q = query.trim();
@@ -5068,7 +5130,7 @@ document.addEventListener('alpine:init', () => {
         idx.projs = this.tasks.filter(t => !mine.has(t.id) && !shelved.has(t.id) && (t.id === def || t.overview || this.hasChildren(t.id))); }
       return [...this.pickerMatches(idx.projs)].sort((a, b) => (b.overview === true || b.id === def ? 1 : 0) - (a.overview === true || a.id === def ? 1 : 0));
     },
-    taskProj(p) { return !p.overview && p.id !== this.store.defaultProject(); },   // container task, not an overview project
+    taskProj(p) { return !p.overview && p.id !== this._defId; },   // container task, not an overview project
     // The project picker's rows, ticked at sel: task-projects read as tasks (checkbox, title, areas), the rest as # rows
     projRowsHtml(list, sel) {
       return list.map(p => { const tick = raw(p.id === sel ? html`<svg class="tick ico"><use href="#i-check"/></svg>` : ''), tint = p.color ? `color:${p.color}` : '';
@@ -5078,10 +5140,7 @@ document.addEventListener('alpine:init', () => {
     },
     pidOf(e) { return this.byId.get(e.target.closest('[data-pid]')?.dataset.pid); },
     pickProject(project) { this.draft.project_id = project.id; this.draft.project = project.content; this.projRequired = false; this.pickerQ = ''; this.pop = null; },
-    defaultProjName() {
-      const id = this.store.defaultProject();
-      return this.byId.get(id)?.content ?? null;
-    },
+    defaultProjName() { return this.byId.get(this._defId)?.content ?? null; },
     // Enter files under the project named exactly, else the top one the query starts ("wor" → Work); none → create.
     // The Create row skips matching: it reuses only a root task of that exact name.
     enterProj() {
@@ -5116,20 +5175,18 @@ document.addEventListener('alpine:init', () => {
     // Areas cluster: size tier (s1 big → s3 small) by rank thirds over tasks touching the area in the last 30 local
     // days. Ties share the better tier; flat usage → all s2.
     areaTier(id) {
-      const use = _memo(_areaUseMemo, this._rowV, () => {
+      const tiers = _memo(_areaUseMemo, this._rowV, () => {   // the ranking too, once per _rowV: not a sort per area chip
         const cut = new Date(); cut.setHours(0, 0, 0, 0); cut.setDate(cut.getDate() - 30);
         const use = Object.fromEntries(this.areas.map(l => [l.id, 0])), since = cut.toISOString();
         // raw + ISO string compare: a Date parse and proxy traps per task on every _rowV bump
         for (const t of window.Alpine.raw(this.tasks)) if ((t.updated_at || t.created_at || '') >= since)
           for (const a of t.area_ids || []) if (a in use) use[a]++;
-        return use;
+        const ranked = Object.keys(use).sort((a, b) => use[b] - use[a]), third = Math.ceil(ranked.length / 3);
+        return { flat: use[ranked[0]] === use[ranked.at(-1)], of: Object.fromEntries(ranked.map(a => [a, 's' + (Math.min(Math.floor(ranked.findIndex(r => use[r] === use[a]) / third), 2) + 1)])) };
       }, 1);
-      const ranked = Object.keys(use).sort((a, b) => use[b] - use[a]);
-      if (use[ranked[0]] === use[ranked.at(-1)]) return 's2';
-      const third = Math.ceil(ranked.length / 3);
-      return 's' + (Math.min(Math.floor(ranked.findIndex(r => use[r] === use[id]) / third), 2) + 1);
+      return tiers.flat ? 's2' : tiers.of[id] ?? 's0';
     },
-    endPicking: false, tpop: false, pzpop: null, pausePicking: false, linkUrl: '', calFocus: null, tpopStyle: '', _calDn: null, calH: null, _calDragged: false, calPulse: false, hdrPulse: false, repIdx: 0, repNum: null,
+    endPicking: false, fontsIn: false, tpop: false, pzpop: null, pausePicking: false, linkUrl: '', calFocus: null, tpopStyle: '', _calDn: null, calH: null, _calDragged: false, calPulse: false, hdrPulse: false, repIdx: 0, repNum: null,
     // Which register the When pop's day taps speak (§11): 'on' = a schedule intention (amber, saved as a
     // schedule-item), 'by' = the deadline wall (available_from→deadline_at, red). The date chip opens 'on', the flag chip 'by'.
     dreg: 'on',
@@ -5199,15 +5256,12 @@ document.addEventListener('alpine:init', () => {
     // Recompute the next-occurrence due whenever the recurrence rule changes (anchored at the current due, else today).
     refreshRecurrenceDue() {
       if (!this.repRules().length) return;
-      // An existing due date (even a past one) is the rule's anchor: seed only when empty.
-      if (this.draft.on) {
-        this._calTo(this.draft.on);
-        return;
+      if (!this.draft.on) {   // an existing due date (even a past one) is the rule's anchor: seed only when empty
+        const b = nextAcrossRules(this.draft.recurrence, isoDate(new Date()), new Date(), { inclusive: true });
+        if (!b) return;
+        this.draft.on = b.iso;
       }
-      const b = nextAcrossRules(this.draft.recurrence, isoDate(new Date()), new Date(), { inclusive: true });
-      if (!b) return;
-      this.draft.on = b.iso;
-      this._calTo(b.iso);
+      this._calTo(this.draft.on);
     },
     // --- Repeat picker (lives at the bottom of the due popover) ---
     setRepeatFreq(freq) {
@@ -5359,7 +5413,7 @@ document.addEventListener('alpine:init', () => {
         return { h, lbl: h === 12 ? 12 : h % 12, ap: h === 6 ? 'a' : (h === 12 || h === 18) ? 'p' : '', on: h === cur };
       });
     },
-    timeQuarter() { return this.timeGet() ? +this.timeGet().slice(3, 5) : null; },
+    timeQuarter() { const t = this.timeGet(); return t ? +t.slice(3, 5) : null; },
     setTimeHour(h) { this.timeSet(String(h).padStart(2, '0') + ':' + String(this.timeQuarter() ?? 0).padStart(2, '0')); },
     setTimeQuarter(q) { const t = this.timeGet() || '12:00'; this.timeSet(t.slice(0, 2) + ':' + String(q).padStart(2, '0')); },
     applyTimeText(ev) {
@@ -5374,16 +5428,8 @@ document.addEventListener('alpine:init', () => {
       this.draft.recurrence = arr.length === 0 ? null : arr.length === 1 ? arr[0] : arr;
       this.repIdx = 0; this.endPicking = false; this.tpop = false; this.pzpop = null; this.pausePicking = false; this.repNum = null;
     },
-    repeatUnitLabel(r) {
-      if (!r) return '';
-      const n = r.interval || 1;
-      return r.freq + (n > 1 ? 's' : '');
-    },
-    calShift(n) {
-      let { y, m } = this.cal; m += n;
-      if (m < 0) { m = 11; y--; } else if (m > 11) { m = 0; y++; }
-      this.cal = { y, m };
-    },
+    repeatUnitLabel(r) { return r ? r.freq + ((r.interval || 1) > 1 ? 's' : '') : ''; },
+    calShift(n) { const d = new Date(this.cal.y, this.cal.m + n, 1); this.cal = { y: d.getFullYear(), m: d.getMonth() }; },
     calLabel() { return new Date(this.cal.y, this.cal.m, 1).toLocaleDateString([], { month: 'long', year: 'numeric' }); },
     // The grid's one Tab stop, as the Plan month's _clStop: the walked day, else the picked one, else today; off the month shown, its 1st.
     calStop() {
@@ -5448,7 +5494,7 @@ document.addEventListener('alpine:init', () => {
         return { iso, on: iso === on, d: day.getDate(), label: DAY_NAME.format(day), wd: n === 0 ? 'Today' : n === 1 ? 'Tmr' : day.toLocaleDateString([], { weekday: 'short' }) };
       });
     },
-    evOpenMonth(o, ev) { const d = new Date(this.evDay(o, ev) + 'T00:00'); this.cal = { y: d.getFullYear(), m: d.getMonth() }; this.evMonth = true; },
+    evOpenMonth(o, ev) { this._calTo(this.evDay(o, ev)); this.evMonth = true; },
     evMonthCells(o, ev) {
       const { y, m } = this.cal, lead = new Date(y, m, 1).getDay(), on = this.evDay(o, ev), today = isoDate(new Date());
       return Array.from({ length: 42 }, (_, i) => {
@@ -5489,14 +5535,13 @@ document.addEventListener('alpine:init', () => {
       if (rules.length) {
         const first = isoDate(new Date(y, m, 1 - lead)), last = isoDate(new Date(y, m, 1 - lead + 41));
         const anchor = this.draft.on ? this.draft.on.slice(0, 10) : todayIso;
-        const rank = { occ: 3, occh: 2, occg: 1 };
+        const rank = { occ: 3, occh: 2, occg: 1 }, cur = this.curRule();
         for (const r of rules) {
           for (const s of occurrencesInRange(r, anchor, first, last)) {
-            const iso = s.slice(0, 10), kind = (r.paused || this.pausePicking && r === this.curRule()) && !(r.resume <= iso) ? 'occg' : r.from_completion ? 'occh' : 'occ';   // grey until the comeback day
+            const iso = s.slice(0, 10), kind = (r.paused || this.pausePicking && r === cur) && !(r.resume <= iso) ? 'occg' : r.from_completion ? 'occh' : 'occ';   // grey until the comeback day
             if (!marks.has(iso) || rank[kind] > rank[marks.get(iso)]) marks.set(iso, kind);
           }
         }
-        const cur = this.curRule();
         // Ordinals follow the active statement while end-picking and whenever a count end is set, showing which
         // repetition lands on which day. Armed picking ignores the rule's ends: all candidate days get numbers.
         if (cur && (this.endPicking || cur.ends?.count)) {
@@ -5516,7 +5561,7 @@ document.addEventListener('alpine:init', () => {
           end: isWall, endh: isWall && wallh, ord: nOrd };
       });
     },
-    calToday() { const n = new Date(); this.cal = { y: n.getFullYear(), m: n.getMonth() }; },
+    calToday() { this._calTo(isoDate(new Date())); },
     applyDateText(close) {
       // a recurrence phrase ("every 10 days") sets the repeat rule rather than a one-off date (due popover only)
       const rec = this.pop === 'due' && parseRecurrence(this.draft.dateText);
@@ -5617,7 +5662,7 @@ document.addEventListener('alpine:init', () => {
     calDown(e) { if (this.pop !== 'due' || this._calDn != null || this.dreg === 'on') return; this._calDragged = false; this._calDn = this.calXi(e); this.calH = this._calDn; },   // no range-drag in the On register: a drag there would silently write the other register
     calMove(e) { if (this._calDn == null || this.pop !== 'due') return; const i = this.calXi(e); if (i === this.calH) return;
       this.calH = i; try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} },
-    calUp(e) { if (this._calDn == null) return; const cs = this.calCells(), a = this._calDn, z = this.calXi(e); this._calDn = null; this.calH = null;
+    calUp(e) { if (this._calDn == null) return; const cs = e.currentTarget._cells, a = this._calDn, z = this.calXi(e); this._calDn = null; this.calH = null;
       if (a === z) return;   // tap: the button's own click → calDayTap
       const lo = cs[Math.min(a, z)], hi = cs[Math.max(a, z)]; if (!lo || !hi) return;
       this._calDragged = true;   // eat the trailing click so calDayTap doesn't re-fire/close
@@ -5993,9 +6038,7 @@ document.addEventListener('alpine:init', () => {
     _wordPicker() {
       const s = getSelection(), n = s?.anchorNode; if (n?.nodeType !== 3) return;
       const txt = n.textContent.slice(0, s.anchorOffset);
-      for (const t in PICKERS) { const sp = PICKERS[t];
-        if (sp.word && new RegExp('(?:^|\\s)' + sp.word + '\\s$', 'i').test(txt)) return this.openPicker(t, n, s.anchorOffset - sp.char.length);
-      }
+      for (const t in PICKERS) if (PICKERS[t].ends?.test(txt)) return this.openPicker(t, n, s.anchorOffset - PICKERS[t].char.length);
     },
     // A soft keyboard's keys are 229 keydowns (dropped at the document), so the space arrives only as inserted text: chip the word
     // it ended as the keydown does, the chip owning no space. A hardware space the keydown already handled (_spaceKeyed) is skipped.
@@ -6154,10 +6197,7 @@ document.addEventListener('alpine:init', () => {
     // (a multi kind keeps its list: _settlePills took the removed chips' values out).
     _recommitPills(kinds) {
       for (const k of kinds) if (!PILL_SPEC[k].multi) this.clearPillField(k, null);
-      for (const p of this._nlpEl().querySelectorAll('.nlp-pill')) {
-        const pr = p.dataset.value, kind = p.dataset.kind;
-        this.commitPill(kind, pillValue(kind, pr));
-      }
+      for (const p of this._nlpEl().querySelectorAll('.nlp-pill')) this.commitPill(p.dataset.kind, pillValue(p.dataset.kind, p.dataset.value));
     },
     // Deletions route through beforeinput, not keydown: it also fires for soft-keyboard/IME input (Android sends
     // deleteContentBackward with no 'Backspace' keydown). Owns any delete touching a pill so native deletion never
@@ -6187,16 +6227,13 @@ document.addEventListener('alpine:init', () => {
       range.deleteContents();                                          // a selection or line delete takes text + chips together
       this._settlePills(pills); this.syncTitle();
     },
-    _seqMatch(name, frag) { return _seqIn(name.toLowerCase(), frag.toLowerCase()); },
     // Rank/filter over the area objects (by id), so duplicate names stay distinct. fuzzyRank returns indices into this.areas.
     areaMatches() {
       const frag = this.areaPicker.frag; if (!frag) return this.areas;
-      const names = this.areas.map(t => t.name);
-      this._areaFuzzy = this._areaFuzzy || makeFuzzy();
-      const ranked = fuzzyRank(this._areaFuzzy, names, frag);
+      const ranked = fuzzyRank(this._pickerFuzzy ||= makeFuzzy(), this.areas.map(t => t.name), frag);   // pickerMatches' instance: a uFuzzy is only its config
       if (ranked) return ranked.map(i => this.areas[i]);
-      // Subsequence fallback for short abbreviations uFuzzy won't match.
-      return this.areas.filter(a => this._seqMatch(a.name, frag));
+      const f = frag.toLowerCase();   // subsequence fallback for short abbreviations uFuzzy won't match
+      return this.areas.filter(a => _seqIn(a.name.toLowerCase(), f));
     },
     // "#" files under a project: overview projects + the default, not every task with children.
     projMatches() { if (!this.projPicker.open) return []; const def = this.store.defaultProject(); const shelved = this._shelved(); return this.pickerMatches(this._relIdx().proj ??= this.tasks.filter(t => t.overview && !shelved.has(t.id) || t.id === def), this.projPicker.frag); },   // closed → []: every open resets the picker, re-running its hidden x-for
@@ -6217,7 +6254,6 @@ document.addEventListener('alpine:init', () => {
     // Open, then re-derive at/frag from the node: the trigger keydown lands before its character is inserted,
     // so anything already typed past it (a paste, a fast burst) would be missed.
     openPicker(type, node, at) { if (_nlpFocus?.cal) return; const sp = PICKERS[type], p = this[sp.key]; Object.assign(p, { open: true, frag: '', sel: 0, node, at, left: 0, top: 0 }); this._refreshPicker(p, sp, sp.sel); },
-    refreshPicker(type) { const sp = PICKERS[type]; this._refreshPicker(this[sp.key], sp, sp.sel); },
     pickPill(type, id) {
       const sp = PICKERS[type], p = this[sp.key], node = p.node, L = sp.char.length;
       this.insertPill(node, p.at, sp.kind, id, sp.char + (sp.name(this, id) || ''), p.at + L + p.frag.length);
@@ -6246,7 +6282,7 @@ document.addEventListener('alpine:init', () => {
       if (node?.nodeType === 1) { const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) if (n.textContent.includes(key)) { node = n; break; } }
       const at = node ? node.textContent.lastIndexOf(key) : -1;
       if (at >= 0) return this.openPicker(key === '@' ? 'area' : 'proj', node, at);
-      for (const t in PICKERS) if (this[PICKERS[t].key].open) this.refreshPicker(t);
+      for (const sp of Object.values(PICKERS)) if (this[sp.key].open) this._refreshPicker(this[sp.key], sp, sp.sel);
     },
     // Position a "@"/"#" autocomplete under its trigger char. rAF (not $nextTick): Alpine applies the :style left async — measure after paint.
     _positionPicker(p, sel) {
@@ -6580,7 +6616,6 @@ document.addEventListener('alpine:init', () => {
       const h12 = h % 12 || 12;
       return h12 + (m ? ':' + String(m).padStart(2, '0') : '') + (h % 24 < 12 ? 'am' : 'pm');   // "24:00", a place closing at midnight, is 12am
     },
-    today() { return new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' }); },
 
     // unreachable: keep the last good rows. Rows a write or realtime changed land through _patchTask; anything it
     // can't patch (a row added, gone or moved) replaces the list.
@@ -6620,11 +6655,10 @@ document.addEventListener('alpine:init', () => {
         out.add(a);
         if (a !== this._defId) for (const c of _visBP.get(a) || []) if (!(_rowMap.get(c.id)?.depth > 0)) out.add(c.id);
       }
-      return out;
     },
     async loadAreas() { const areas = await this.store.areas.list(); this._rowV++; this.areas = areas; this._pruneQfAreas(); },
     _pruneQfAreas() {   // a gone area left in the filter hides every task
-      const has = id => this.areas.some(a => a.id === id), all = [...this.qfAreas, ..._qfGone.filter(id => !this.qfAreas.includes(id))];
+      const has = id => !!this.areaById(id), all = [...this.qfAreas, ..._qfGone.filter(id => !this.qfAreas.includes(id))];
       const live = all.filter(has);
       _qfGone = all.filter(id => !has(id));
       if (live.join() !== this.qfAreas.join()) { this.qfAreas = live; this._saveView(); }
@@ -7690,7 +7724,6 @@ document.addEventListener('alpine:init', () => {
       if (this.navSel.type === 'filter' && !this.activeFilter()) this.setNav('backlog');   // its filter went
     },
     async loadLocations() { await this._reloadFor('location'); },
-    isHomeLocation(id) { return this.homeLocationId === id; },
     async setHomeLocation(id) { if (!await this.store.setHomeLocation(id)) this.toast('Failed setting home. Try again?'); await this.loadLocations(); },   // toggles home in the store; loadLocations refreshes the reactive mirror
     // NLP name list: real place names + a synthetic "home" alias (unless a place is literally named "home") so "at home" resolves.
     locNames() { const n = this.locations.map(l => l.name); if (this.homeLocationId && this.locations.some(l => l.id === this.homeLocationId) && !n.some(x => x.toLowerCase() === 'home')) n.push('home'); return n; },
@@ -7741,7 +7774,7 @@ document.addEventListener('alpine:init', () => {
     },
     async deleteLocation(id) { if (this.locations.some(l => l.id === id)) return this.perform('Deleted place', { kind: 'delete', target: 'location', id }); },
     placeLabel(l) { return this.locations.some(x => x !== l && x.name === l.name) ? `${l.name}, ${l.region || 'Home'}` : l.name; },   // a name repeated across regions carries its region
-    locName(id) { return this.locations.find(x => x.id === id)?.name ?? ''; },   // a place not loaded yet (a synced task ahead of its place) reads as no place, as rowLoc: never its id
+    locName(id) { return byIdIn(this.locations).get(id)?.name ?? ''; },   // a place not loaded yet (a synced task ahead of its place) reads as no place, as rowLoc: never its id
     // Row badge: first pinned location's name (+N when several), '' when the task isn't location-scoped or names aren't loaded.
     rowLoc(t) {
       // The picked set makes a task location-scoped: an empty set is "anywhere" whatever `mode` says (as locPolarity);
@@ -7760,7 +7793,7 @@ document.addEventListener('alpine:init', () => {
       const sel = new Set(this.draft.location?.ids || []);
       this.locOrder = {};
       for (const region of this.regions()) {
-        const locs = this.locations.filter(l => (l.region || 'Home') === region);
+        const locs = this.locationsIn(region);
         this.locOrder[region] = [...locs.filter(l => sel.has(l.id)), ...locs.filter(l => !sel.has(l.id))].map(l => l.id);
       }
     },
@@ -7794,14 +7827,13 @@ document.addEventListener('alpine:init', () => {
     // Region rows: order frozen at open (see openLoc). Ghosts cap at 5 per region; a selected chip is never hidden by it.
     locRegionRows() {
       const CAP = 5, hereId = this.hereLocationId(), sel = new Set(this.draft.location?.ids || []);
-      const byId = new Map(this.locations.map(l => [l.id, l]));
+      const byId = byIdIn(this.locations);
       return this.regions().map(region => {
         const snap = this.locOrder[region] || [];
-        const extras = this.locations.filter(l => (l.region || 'Home') === region && !snap.includes(l.id)).map(l => l.id);   // created after open
+        const extras = this.locationsIn(region).filter(l => !snap.includes(l.id)).map(l => l.id);   // created after open
         const ordered = [...snap, ...extras].map(id => byId.get(id)).filter(l => l && (l.region || 'Home') === region && l.id !== hereId && this.placeMatch(l.name));
         const open = this.locExpanded.includes(region);
-        let visible = open ? ordered : ordered.slice(0, CAP);
-        if (!open) visible = [...visible, ...ordered.slice(CAP).filter(l => sel.has(l.id))];
+        const visible = open ? ordered : [...ordered.slice(0, CAP), ...ordered.slice(CAP).filter(l => sel.has(l.id))];
         return { region, chips: visible.map(l => ({ id: l.id, name: l.name, sel: sel.has(l.id) })), more: ordered.length - visible.length, open };
       });
     },
@@ -7877,7 +7909,6 @@ document.addEventListener('alpine:init', () => {
       this.filterEdit = null;
     },
     filterMatches() { return this.filterEdit ? _memo(_filterMemo, this.filterEdit.query + '|' + this._rowV + '|' + this._nowDay, () => this.store.runFilter(this.filterEdit.query).map(id => this.byId.get(id)).filter(Boolean), 1) : []; },   // 4 bindings read it per keystroke
-    filterMatchCount() { return this.filterMatches().length; },
 
     async addTask(close) {
       const chat = this.fromChat; close ||= !!chat;   // a chat's task closes back to the chat
@@ -8197,11 +8228,12 @@ document.addEventListener('alpine:init', () => {
     },
     // Backspace/Delete with ≥2 tinted (chk-sel) rows deletes them all as one ⌘Z step. Rows call it first; onKey
     // too, since a drag that started off every row leaves focus outside them. Returns true when it took the key.
+    // Tinted checklist row ids; skips the DOM query on every keystroke while nothing is tinted (_chkTinted).
+    _chkSelIds() { return _chkTinted ? new Set([...document.querySelectorAll('.composer-entries .entry.chk.chk-sel')].map(el => el.dataset.id)) : new Set(); },
     chkDelSel(e) {
-      const selRows = document.querySelectorAll('.composer-entries .entry.chk.chk-sel');
-      if (selRows.length >= 2) {
+      const idSet = this._chkSelIds();
+      if (idSet.size >= 2) {
         e.preventDefault();
-        const idSet = new Set([...selRows].map(el => el.dataset.id));
         const before = JSON.parse(JSON.stringify(this.draft.checklist));
         this.draft.checklist = this.draft.checklist.filter(c => !idSet.has(c.id));
         this._binChkItems(this.editing, before, before.filter(c => idSet.has(c.id)));
@@ -8211,10 +8243,10 @@ document.addEventListener('alpine:init', () => {
     },
     // x with ≥2 tinted rows ticks them all (any still open) or reopens them all, as one ⌘Z step; same callers as chkDelSel.
     chkTickSel(e) {
-      const selRows = document.querySelectorAll('.composer-entries .entry.chk.chk-sel');
-      if (selRows.length < 2 || this.chkPlain()) return;
+      const idSet = this._chkSelIds();
+      if (idSet.size < 2 || this.chkPlain()) return;
       e.preventDefault();
-      const idSet = new Set([...selRows].map(el => el.dataset.id)), items = this.draft.checklist.filter(c => idSet.has(c.id)), done = items.some(c => !c.done);
+      const items = this.draft.checklist.filter(c => idSet.has(c.id)), done = items.some(c => !c.done);
       const before = JSON.parse(JSON.stringify(this.draft.checklist));
       for (const item of items) if (!!item.done !== done) this.toggleChecklistItem(item);
       this._pushDraftEdit(done ? 'Checked checklist items' : 'Unchecked checklist items', 'chk-multi', { before, after: JSON.parse(JSON.stringify(this.draft.checklist)) });
@@ -8302,7 +8334,6 @@ document.addEventListener('alpine:init', () => {
     },
     // The ghost editor has no x-model: mirror the kept/restored subGhost text into its DOM when idle, never clobbering typing.
     subGhostSync(el) { if (document.activeElement !== el && (el.textContent || '') !== (this.subGhost || '')) el.textContent = this.subGhost || ''; },
-    _resetSubDraft() { this.subDraft = emptyDraft(); if (_nlpFocus) _nlpFocus.draft = this.subDraft; },
     _ghostEl(kind) {   // the "new subtask" / "new item" prompt row's editor; an empty Steps draft types into "First step"
       const chk = (this.phoneDock() ? this.entryPick() === 'steps' : this.chkSteps()) && !this.draft.checklist.length ? '.chk.step-ghost' : '.chk:not(.step-ghost)';
       return document.querySelector('.composer-entries .entry' + (kind === 'sub' ? ':not(.chk)' : chk) + '.ghost .entry-txt');
@@ -8330,7 +8361,7 @@ document.addEventListener('alpine:init', () => {
     },
     subEditorKeydown(e, c) {
       if (this._pillKeydown(e)) return;
-      if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this._pillThen(() => c ? this.focusEntryGhost(e.target) : this.commitSubGhost()); }
+      if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this._pillThen(() => c ? e.target.closest('.entry-list')?.querySelector('.entry.ghost .entry-txt')?.focus() : this.commitSubGhost()); }
     },
     // A sub-draft → child task fields. A subtask's parent is the editing task; it has no checklist of its own.
     _subFields(d) { const f = this.draftFields(d); delete f.project; delete f.project_id; delete f.checklist; f.parent_id = this.editing; return f; },
@@ -8346,7 +8377,7 @@ document.addEventListener('alpine:init', () => {
       this.subGhost = '';
       // Enter leaves you typing in this same element: .focus() on an already-focused element fires no focus event, so
       // re-aim the engine here or the typing lands in the task title.
-      this._clearEditor(el); this._resetSubDraft();
+      this._clearEditor(el); this.subDraft = emptyDraft();   // _nlpFocus is replaced or cleared on the next line
       if (el && document.activeElement === el) this.focusSubEditor(el, null); else _nlpFocus = null;
       if (this.editing && s.text) { const before = this._subsSnap(); this.draft.subs.unshift(s); this._pushSubs('Added subtask', before); }
     },
@@ -8358,15 +8389,14 @@ document.addEventListener('alpine:init', () => {
       _nlpFocus = { el, draft: emptyDraft(), c };
       el.innerHTML = titleLive(c.content || '');
       const add = (kind, value) => { el.appendChild(this.makePill(kind, value, '')); this.commitPill(kind, value); };
-      const min = c.est_minutes || 0;
       if (c.importance && c.importance !== 'none') add('imp', c.importance);
       const si = c.recurrence ? null : this._siOf(c.id);   // the placement is the date fact; recur_from only anchors a rule
       if (si || c.recur_from) add('date', { iso: si?.date || c.recur_from.slice(0, 10), time: si ? si.start || '' : timeOf(c.recur_from), from: c.available_from || null, ...partOf(c.possible?.bands) && { part: partOf(c.possible.bands) } });
-      if (c.deadline_at) add('deadline', { iso: (c.deadline_at || '').slice(0, 16) });
+      if (c.deadline_at) add('deadline', { iso: c.deadline_at.slice(0, 16) });
       if (c.recurrence) add('rec', c.recurrence);
-      if (min) add('dur', min);
+      if (c.est_minutes) add('dur', c.est_minutes);
       for (const a of (c.area_ids || [])) add('area', a);
-      if (c.place || c.location?.ids?.length) { const nm = placeName(c.place) || this.locations.find(l => l.id === c.location.ids[0])?.name; if (nm) add('loc', (c.location.mode === 'except' ? 'away from ' : '') + nm); }   // the picked set scopes it, whatever `mode` says (rowLoc)
+      if (c.place || c.location?.ids?.length) { const nm = placeName(c.place) || this.locName(c.location.ids[0]); if (nm) add('loc', (c.location.mode === 'except' ? 'away from ' : '') + nm); }   // the picked set scopes it, whatever `mode` says (rowLoc)
       _nlpFocus = prev;
       el._hist = null;   // history restarts at the stored row: ⌘Z must not bring back what the store replaced
       // No caret/history read between hydration writes; focus initializes the editor history.
@@ -8482,7 +8512,6 @@ document.addEventListener('alpine:init', () => {
     // Bottom rung of the ArrowDown ladder (title → description → entries): the first entry field; a note has none.
     focusFirstEntry() { return this._focusEntry(this._entryFields()[0]); },
     // Enter on a subtask row: commit (blur → rename) and jump to the ghost prompt.
-    focusEntryGhost(input) { input.closest('.entry-list')?.querySelector('.entry.ghost .entry-txt')?.focus(); },
     // Never repaint an active editor: native typing/selection/undo own its DOM until blur.
     chkInput(item, e) {
       if (e.isComposing) return;
@@ -8590,7 +8619,7 @@ document.addEventListener('alpine:init', () => {
     // a ⌘Z step back to `before`, when the rows changed
     _pushSubs(label, before) { const after = this._subsSnap(); if (JSON.stringify(after) !== JSON.stringify(before)) this._pushDraftEdit(label, 'sub-multi', { before, after }); },
     // Imperative hover-block (hovered task + direct children): a reactive hover id in 1000 rows' :class costs ~16ms/hover
-    hoverRow(r, e) {
+    hoverRow(r) {
       this.clearHover();
       const h = _hoverId = r.t.id, inb = (id, pid) => id === h || pid === h;
       for (const row of [r, ...(_parentMap?.get(h) || [])]) {
@@ -8643,7 +8672,7 @@ document.addEventListener('alpine:init', () => {
       const el = e.target.closest?.('.item'), id = el?.dataset.id;
       if (id === _hoverId) return;                  // mouseover fires per child element
       const r = id ? this._rowFromEl(el) : null;
-      r ? this.hoverRow(r, e) : this.clearHover();
+      r ? this.hoverRow(r) : this.clearHover();
     },
     // Right-click a row: the composer's actions (index.html .row-pop), on the selection when the row is in it. Shift, a field,
     // selected text and a phone's long-press keep the browser's menu.
@@ -8729,7 +8758,7 @@ document.addEventListener('alpine:init', () => {
     // Into closes the gap its wait held open above the parent, sliding it up from under the pointer: the parent is read
     // where it sat when into was earned, so only the pointer moves it off.
     listDragOver(e, glide = false) {
-      const sc = document.querySelector('.surface-lists .app');
+      const sc = this._listScroller();
       if (this.dragId && !glide) this._listEdgeGlide(sc, e.clientX, e.clientY);
       const dy = ['into', 'deep'].includes(this.taskDropHint?.mode) && _intoAt?.top != null && _dropEl ? _dropEl.offsetTop - _intoAt.top : 0, y = e.clientY + dy, pr = dy && _dropEl.getBoundingClientRect();
       const itemEl = pr && y >= pr.top && y < pr.bottom ? _dropEl : e.target.closest?.('.item'), r = this._rowFromEl(itemEl);
@@ -9274,8 +9303,8 @@ document.addEventListener('alpine:init', () => {
     // (_stampRow), so nothing re-renders. Returns the linger's start, run once the write lands.
     _celebrate(row, parents = false) {
       // Hold ancestors too: dropping a completed root would take the rewarded row with its subtree.
-      const rows = [row, ...this._chain(row.t.parent_id).map(id => _rowMap.get(id)).filter(r => r && !r.t.completed_at)];
-      const head = parents && this.navSel.type === 'project' && this._chain(row.t.parent_id).includes(this.navSel.id) && !this.byId.get(this.navSel.id).completed_at;   // the page's project has no row
+      const up = this._chain(row.t.parent_id), rows = [row, ...up.map(id => _rowMap.get(id)).filter(r => r && !r.t.completed_at)];
+      const head = parents && this.navSel.type === 'project' && up.includes(this.navSel.id) && !this.byId.get(this.navSel.id).completed_at;   // the page's project has no row
       for (const r of rows) {
         const id = r.t.id, quiet = r !== row && (!parents || !this._rowEl(id)?.checkVisibility());
         const full = !quiet && this.celebrations === 'full', leaves = !r.depth || this.navSel.type === 'filter' || this.isOverviewProject(this.byId.get(r.t.parent_id));   // a subtask of a task stays inline
@@ -9699,10 +9728,6 @@ document.addEventListener('alpine:init', () => {
     },
     // Grouped over the window snapped OUT to 8-week bounds: a fling slides clVisStart a row at a time, and an
     // exact-window key would re-run calendarItems on each slide; snapped, ~one in eight misses.
-    _clVisMap() {
-      const a = this.clVisStart & ~7, b = a + this.clVisCount + 8;   // b follows a, so only a crossing moves the key
-      return this._clGroup(isoDate(this._weekDate(a)), isoDate(this._weekDate(b)));
-    },
 
     // --- MONTH: virtualized week rows in a fixed-height spacer (constant scroll height, no reflow; buffer prevents blanks on fast flings) ---
     // Rows are MEMOIZED per index: fresh day objects re-run every cell's bindings on a one-row shift (~27k DOM
@@ -9712,7 +9737,8 @@ document.addEventListener('alpine:init', () => {
     clWeeks() {
       if (this.clView !== 'month' || this._clHidden()) return _clWkOut;   // hidden: keep the last rows; showing re-runs this
       if (!this.clRowH) this.clRecalc();
-      const byDay = this._clVisMap(), out = [];
+      const a = this.clVisStart & ~7, b = a + this.clVisCount + 8;   // b follows a, so only a crossing moves the key
+      const byDay = this._clGroup(isoDate(this._weekDate(a)), isoDate(this._weekDate(b))), out = [];
       // NOT keyed on clFocusYM: it changes at every month boundary (~4× a fling) and only the out-of-month fade
       // depends on it. Cells carry their own `ym` and the template compares it, so a focus change rebuilds no row.
       const todayIso = this._nowDay, narrow = this.narrow;
@@ -9994,13 +10020,12 @@ document.addEventListener('alpine:init', () => {
     // --- Continuous day/week timeline. NO SCROLLER: clPos is the position and the timeline is painted at
     // translateY(-clPosOff · --ph). Month keeps its native scroller, so _clMTop means month only. ---
     _periodSpan() { return this.clView === 'day' ? 1 : 7; },
-    _dayStart(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()); },
-    _periodIdx(d) { return this.clView === 'day' ? Math.round((this._dayStart(d) - CL_EPOCH) / 86400000) : this._weekIdx(d); },
+    _periodIdx(d) { return this.clView === 'day' ? Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - CL_EPOCH) / 86400000) : this._weekIdx(d); },
     _periodDate(idx) { if (this.clView !== 'day') return this._weekDate(idx); const d = new Date(CL_EPOCH); d.setDate(d.getDate() + idx); return d; },
     _periodTotal() { return this.clView === 'day' ? CL_TOTAL_WEEKS * 7 : CL_TOTAL_WEEKS; },
     _periodLabel(d) {
       if (this.clView === 'day') {
-        const s = d.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+        const s = DAY_NAME.format(d);   // same options; the shared formatter skips building one per call
         _dayLabels.set(s, { iso: isoDate(d), wd: d.toLocaleDateString([], { weekday: 'long' }) });
         return s;
       }
@@ -10316,8 +10341,7 @@ document.addEventListener('alpine:init', () => {
     clHasDeadlines(p) { return p.cols.some(c => c.deadlines.length); },
     // Chapter: a day's marks start below the bands standing over THAT day, not the week's tallest stack, which
     // would reserve an empty row under all seven columns for one Tuesday claim.
-    clChRows(pg, i) { return this.clColBands(pg, i).reduce((m, b) => Math.max(m, b.row + 1), 0); },
-    clColBands(pg, i) { return pg.bands.filter(b => b.c0 <= i && i < b.c0 + b.len); },
+    clChRows(pg, i) { let n = 0; for (const b of pg.bands) if (b.c0 <= i && i < b.c0 + b.len) n = Math.max(n, b.row + 1); return n; },   // no per-column band array
     // A day you actually finished: real planned minutes, all done, never a count of tasks, which is gameable
     // (see "nothing fake" in ui-conventions).
     _clCleared(items) {
@@ -10412,7 +10436,7 @@ document.addEventListener('alpine:init', () => {
       for (const it of col.bands) rows.push({ key: it.kind + it.id, it, allday: true, min: 0, mins: 0 });
       const timed = [];
       for (const p of [...col.timed].sort((a, b) => a.topPct - b.topPct || b.hPct - a.hPct)) {
-        const min = Math.round(p.topPct * 14.4), mark = this._clIsMark(p.it);   // a timed due is still a MOMENT: its time, no length
+        const min = Math.round(p.topPct * 14.4), mark = p.it.kind === 'task-due' || p.it.kind === 'task-deadline';   // a timed due is still a MOMENT: its time, no length
         timed.push({ key: p.it.kind + p.it.id + min, it: p.it, mark, min, mins: mark ? 0 : Math.max(1, (p.it.end.slice(0, 10) > col.iso ? 1440 : this._clMin(p.it.end)) - min) });   // the real end: hPct carries the grid's 20-minute floor
       }
       for (const it of timedDl) timed.push({ key: it.kind + it.id + this._clMin(it.start), it, mark: true, min: this._clMin(it.start), mins: 0 });   // Day draws a timed deadline at its minute
@@ -10420,7 +10444,6 @@ document.addEventListener('alpine:init', () => {
     },
     // An agenda row is read on its own, so the time must be unambiguous — "2:00" beside "11:00" reads as 2am.
     clAgTime(m) { return (m % 60 ? this._clHM(m) : ((Math.floor(m / 60) + 11) % 12) + 1) + (m < 720 ? ' AM' : ' PM'); },
-    _clIsMark(it) { return it.kind === 'task-due' || it.kind === 'task-deadline'; },
     clAgSub(r) {
       const a = this.areaObjs(this.byId.get(r.it.id)?.area_ids || [])[0];
       // a mark has no length to report, so it says what KIND of moment it is; an all-day item has none either and
@@ -10529,19 +10552,23 @@ document.addEventListener('alpine:init', () => {
       for (const r of timed) { if (r.min >= runEnd) runs.push([]); runs.at(-1).push(r); runEnd = Math.max(runEnd, r.min + len(r)); }
       const lane = new Map(runs.flatMap(run => { const L = run.some(beside); return run.map(r => [r, L]); }));
       const edge = r => lane.get(r) ? 'var(--L)' : 'var(--g)';
+      const cs = getComputedStyle(el), tws = r => grid.clientWidth - parseFloat(cs.getPropertyValue(lane.get(r) ? '--L' : '--g'));
+      const ngW = r => { void this.fontsIn; _textWidth.font = `600 10px ${cs.fontFamily}`; return _textWidth.measureText(r.it.title || '').width + 20; };   // its bar, padding and title; measured again once the web font is in
       at.forEach((a, i) => {
         const prev = at.slice(0, i).filter(b => hit(a, b)), near = prev.findLast(b => (st(a.r) - st(b.r)) * k < 16 && b.x1 - b.x0 >= .8);   // halves of 40% at least: a run of short tiles 15px apart cascades, never splits to slivers
-        if (near) { const mid = (near.x0 + near.x1) / 2; Object.assign(a, { x0: mid, x1: near.x1, z: near.z, ring: near.ring }); near.x1 = mid; }
+        // a Not going line keeps only its struck title's width, at most half (px in the style, so a resize keeps it): the tile beside it keeps its time and the rest
+        if (near && ng(near.r)) { Object.assign(a, { x0: near.x0, x1: near.x1, skip: ngW(near.r), z: near.z, ring: near.ring }); near.own = a.skip; }
+        else if (near) { const mid = (near.x0 + near.x1) / 2; Object.assign(a, { x0: mid, x1: near.x1, z: near.z, ring: near.ring }); near.x1 = mid; }
         else if (prev.length) Object.assign(a, { x0: Math.min(.6, Math.max(...prev.map(b => b.x0)) + .28), z: 1 + Math.max(...prev.map(b => b.z)), ring: true });   // never narrower than 40%
       });
       // the one-tap answers need a tile 40px tall and 200px wide whose answer line no later tile covers; else it asks as the
       // week's tile does ("Going?", answered in the editor)
-      const cs = getComputedStyle(el), tws = r => grid.clientWidth - parseFloat(cs.getPropertyValue(lane.get(r) ? '--L' : '--g'));
       const over = a => at.filter(b => b.z > a.z && b.r.min >= a.r.min && (b.r.min - a.r.min) * k < 40);   // later tiles drawn over a's time line
       const room = a => { const tw = tws(a.r); return a.r.mins * k >= 40 && tw * (a.x1 - a.x0) >= 200 && !over(a).some(b => b.x0 < a.x0 + 200 / tw); };
       const wide = el.closest('.cl-agwrap').clientWidth >= 720;   // the 720px container query's line: a desk page has room for where and what
       let evs, locs;   // by id, built once per render when a tall tile needs them
-      at.forEach(({ r, x0, x1, z, ring }, i) => {
+      at.forEach(({ r, x0, x1, z, ring, skip, own }, i) => {
+        const half = w => `min(${w}px, (100% - ${edge(r)}) * ${(x1 - x0) / 2})`, off = skip ? half(skip) : '0px';
         const it = r.it, tw = tws(r), L = edge(r), ht = ng(r) ? len(r) * k : Math.max(r.mins * k, 24), ev = wide && ht >= 58 && it.kind === 'event' && (evs ||= new Map(this.events.map(e => [e.id, e]))).get(it.id);
         const more = ev ? [(ev.location?.ids || []).map(id => (locs ||= new Map(this.locations.map(x => [x.id, x]))).get(id)?.name).filter(Boolean).join(', '), ev.notes].filter(Boolean) : [];
         const ask = this.clAsks(it), chips = room(at[i]) ? this._clAskHtml(it, ask, true) : '';
@@ -10549,7 +10576,7 @@ document.addEventListener('alpine:init', () => {
         const cut = ht >= 40 && ask && !chips ? Math.min(...over(at[i]).map(b => b.x0).filter(x => x > x0 && x < x1)) : Infinity;   // where a later tile covers this one's time line: Going? shows whole before it or not at all
         const imp = it.importance === 'must' || it.importance === 'focus' ? html`<svg class="ico cl-event-imp" style="color:${this.pc(it.importance)}"><use href="#i-prio-fill"/></svg>` : '';
         parts.push({ id: r.key, html: html`<div class="cl-event ${it.kind} tier-${ht >= 40 ? 'full' : 'compact'}${ring ? ' cl-casc' : ''}${cov ? ' cl-cov' : ''}${cut < 1 ? ' cl-cut' : ''}${r.min + r.mins <= now ? ' past' : ''}${this.clTaskState(it)}" data-id="${r.key}"${raw(/^g:/.test(it.id) ? html` data-g="${it.id}" data-at="${it.start}"` : '')} role="button" tabindex="0" draggable="true"`
-          + html` style="${cut < 1 ? `--cut:${tw * (cut - x0)}px;` : ''}top:${P(st(r))}%;height:${ng(r) ? len(r) * k + 'px' : `max(24px, ${P(r.min + r.mins) - P(r.min)}%)`};left:calc(${L} + (100% - ${L}) * ${x0} + 2px);width:calc((100% - ${L}) * ${x1 - x0} - 4px);z-index:${2 + z};--i:${i};--cc:${this.clItemColor(it)}">`
+          + html` style="${cut < 1 ? `--cut:${tw * (cut - x0)}px;` : ''}top:${P(st(r))}%;height:${ng(r) ? len(r) * k + 'px' : `max(24px, ${P(r.min + r.mins) - P(r.min)}%)`};left:calc(${L} + (100% - ${L}) * ${x0} + ${off} + 2px);width:calc(${own ? half(own) : `(100% - ${L}) * ${x1 - x0} - ${off}`} - 4px);z-index:${2 + z};--i:${i};--cc:${this.clItemColor(it)}">`
           + (it.kind === 'task-block' ? this.clCheckHtml(it, 'cl-evt-check') : '')
           + html`<span class="cl-event-b"><span class="cl-event-t"${raw(chips ? ' tabindex="-1"' : '')}>${raw(imp)}<span>${it.title}</span></span><span class="cl-event-tm"><span>${this.clTimeLabel(it)}</span>${raw(chips || (ask ? '<b class="cl-ask">Going?</b>' : ''))}</span>`
           + more.map(t => html`<span class="cl-event-tm cl-event-x">${t}</span>`).join('') + '</span></div>' });
@@ -10656,10 +10683,10 @@ document.addEventListener('alpine:init', () => {
     _periodZoneTitles() {
       const rowH = this.clPeriodH(), head = this._clHeadH(), barY = this._clBarY != null ? this._clBarY : CL_BAR - 34 - 14;
       const zoneH = this._clZoneTop() - head;
-      const scrollTop = (this.clPos.idx + _clFrac) * rowH, base = 0;   // _clFrac: non-reactive mirror of clPos.frac so frac mutations don't wake this x-for
+      const scrollTop = (this.clPos.idx + _clFrac) * rowH;   // _clFrac: non-reactive mirror of clPos.frac so frac mutations don't wake this x-for
       const first = Math.max(0, this.clPos.idx - 1), list = [];
       for (let idx = first; idx <= first + 2; idx++) {
-        const vt = head + (idx - base) * rowH - scrollTop;
+        const vt = head + idx * rowH - scrollTop;
         // membership is a function of idx ONLY: frac is non-reactive here, so a frac-dependent filter would leave an
         // incoming title unmounted until the next crossing; _zoneLayout parks out-of-zone ones instead
         list.push({ name: this._periodLabelAt(idx), vt });
@@ -11637,7 +11664,7 @@ document.addEventListener('alpine:init', () => {
     // Lead = first open (not done, not archived) during-attachment fitting capacity (mirrors the Android blockLead pick).
     clBlockLead(blockId) {
       const cap = this.blocks.find(b => b.id === blockId)?.est_minutes ?? null;
-      return this.clDuring(blockId).map(s => this.tasks.find(t => t.id === s.task_id))
+      return this.clDuring(blockId).map(s => this.byId.get(s.task_id))
         .find(t => t && !t.completed_at && !t.archived_at && (cap == null || t.est_minutes == null || t.est_minutes <= cap)) || null;
     },
 

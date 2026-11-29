@@ -37,9 +37,10 @@ const _keys = {
   c: 'auto|break|case|char|const|continue|default|do|double|else|enum|extern|float|for|goto|if|int|long|return|short|signed|sizeof|static|struct|switch|typedef|union|unsigned|void|volatile|while',
 };
 const _comments = { bash: '#[^\n]*', cmd: '(?<=^|\n)[ \t]*(?:rem\\b|::)[^\n]*', js: '\\/\\/[^\n]*|\\/\\*[\\s\\S]*?\\*\\/', ts: '\\/\\/[^\n]*|\\/\\*[\\s\\S]*?\\*\\/', rust: '\\/\\/[^\n]*|\\/\\*[\\s\\S]*?\\*\\/', c: '\\/\\/[^\n]*|\\/\\*[\\s\\S]*?\\*\\/' };
+const _hlRe = {};   // per language, built on first use; matchAll copies it, so the shared lastIndex stays 0
 const _highlight = (src, lang) => {
   if (!lang) return esc(src);
-  const re = new RegExp(`(?<com>${_comments[lang]})|(?<str>"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`)|(?<key>\\b(?:${_keys[lang]})\\b)|(?<num>\\b(?:0x[\\dA-Fa-f]+|\\d+(?:\\.\\d+)?)\\b)`, lang === 'cmd' ? 'gi' : 'g');
+  const re = _hlRe[lang] ??= new RegExp(`(?<com>${_comments[lang]})|(?<str>"(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*'|\`(?:\\\\.|[^\`\\\\])*\`)|(?<key>\\b(?:${_keys[lang]})\\b)|(?<num>\\b(?:0x[\\dA-Fa-f]+|\\d+(?:\\.\\d+)?)\\b)`, lang === 'cmd' ? 'gi' : 'g');
   let out = '', at = 0;
   for (const m of src.matchAll(re)) { const kind = Object.keys(m.groups).find(k => m.groups[k] != null); out += esc(src.slice(at, m.index)) + `<span class="md-code-${kind}">${esc(m[0])}</span>`; at = m.index + m[0].length; }
   return out + esc(src.slice(at));
@@ -261,6 +262,11 @@ export const rowBodyHtml = (r, opts = {}) => {
   const m = (on, icon, text, cls = '', attr = '') => on
     ? `<span class="m${cls ? ' ' + cls : ''} inline-flex items-center gap-4 muted-12"${attr}>${icon ? `<svg class="ico"><use href="#${icon}"/></svg>` : ''}${text ? `<span>${esc(text)}</span>` : ''}</span>`
     : '';
+  // A tray row's checklist, notes and relations as marks: steps done/total, a notes glyph, a link glyph.
+  const trayFill = () => {
+    const cl = t.checklist || [], plain = !!t.checklist_plain, n = plain ? 0 : cl.length;
+    return m(n, r.step ? 'i-steps' : 'i-list-check', cl.filter(c => c.done).length + '/' + n) + m(t.notes || plain && cl.length, 'i-edit', '') + m(r.rels.length, 'i-link', '');
+  };
   // The tray's clock time (calendar side lists) wears the clock glyph: bare text reads as a stray number.
   const sched = m(opts.schedTime, 'i-clock', opts.schedTime, 'sched');
   // Size bucket in the composer Size picker's four glyphs, text-free; the duration rides as the tooltip.
@@ -282,8 +288,7 @@ export const rowBodyHtml = (r, opts = {}) => {
   // Desktop: its checklist, notes and relations ride as marks the ladder moves onto line 2 once one exists (app.js _ladder).
   if (opts.tray && opts.typed === false) {
     if (step) return check + `<div class="body grow min-w-0">${row1(proj, sched + dl + due + rep)}${step}</div>`;   // a Steps row leads with its step, as in the list
-    const cl = t.checklist || [], plain = !!t.checklist_plain, n = plain ? 0 : cl.length;
-    const fill = m(n, r.step ? 'i-steps' : 'i-list-check', cl.filter(c => c.done).length + '/' + n) + m(t.notes || plain && cl.length, 'i-edit', '') + m(r.rels.length, 'i-link', '');
+    const fill = trayFill();
     return check + `<div class="body grow min-w-0">${row1(proj, sched + dl + due + rep)}${fill ? `<span class="l2-fill flex items-center">${fill}</span>` : ''}</div>`;
   }
   // One chip per item, blockers then files; the ladder drops names one at a time and rolls a kind's >3 into its first chip's count (app.js _relIcon).
@@ -327,8 +332,7 @@ export const rowBodyHtml = (r, opts = {}) => {
   if (desk) return chev + check + `<div class="body dsk grow min-w-0">${row1(areas + rels, where + sched + (when ? flag + loc + est : est + flag + loc) + repeat + when)}${desc}${chk}</div>`;
   // The tray's typed row keeps line 1 and the project; its checklist, notes and relations ride on line 2 as marks.
   if (opts.tray) {
-    const cl = t.checklist || [], plain = !!t.checklist_plain, n = plain ? 0 : cl.length;
-    const fill = m(n, r.step ? 'i-steps' : 'i-list-check', cl.filter(c => c.done).length + '/' + n) + m(t.notes || plain && cl.length, 'i-edit', '') + m(r.rels.length, 'i-link', '');
+    const fill = trayFill();
     const traySub = flag + (fill && `<span class="l2-fill flex items-center">${fill}</span>`) + (r.isDefaultProj ? '' : where);   // every undated task is in Backlog: its mark would sit on nearly every row
     return check + `<div class="body typed grow min-w-0">${row1('', sched + repeat + when)}${traySub ? `<div class="row-sub flex items-center min-w-0">${traySub}</div>` : ''}</div>`;
   }
@@ -353,7 +357,8 @@ export const rollerBoxHtml = (it) => {
   // The rail has no drag, so these arrows are the ordering control, beside the ⋯ rather than in it: reordering is
   // one press per step and a menu round-trip per step kills that. Backlog/locations are fixed rows.
   const mv = ['proj', 'area', 'filter'].includes(it.kind) && !it.archived ? `<span class="rl-mv">${[-1, 1].map(d =>
-    `<button type="button" class="rl-mvb" data-move="${it.kind}:${it.id}:${d}" aria-label="Move ${d < 0 ? 'up' : 'down'}"><svg class="ico"><use href="#i-chev-d"/></svg></button>`).join('')}</span>` : '';
+    `<button type="button" class="rl-mvb" data-move="${it.kind}:${it.id}:${d}" aria-label="Move ${d < 0 ? 'up' : 'down'}"><svg class="ico"><use href="#i-chev-d"/></svg></button>`).join('')}</span>`
+    : ['backlog', 'arch'].includes(it.kind) ? '<span class="rl-mv-pad" aria-hidden="true"><span class="rl-mvb"><svg class="ico"></svg></span><span class="rl-mvb"><svg class="ico"></svg></span></span>' : '';   // the arrows' footprint keeps Backlog's and Archived's counts in the projects' column
   const cls = it.kind === 'arch' ? ' rl-arch-row' : it.archived ? ' rl-arch' : '';
   return html`<div class="rl-box${cls}" data-ridx="${it.ridx}"${raw(indent)}>${raw(icon)}<span class="rl-nm">${it.label}</span>${raw(cnt)}${raw(mv)}${raw(more)}</div>`;
 };

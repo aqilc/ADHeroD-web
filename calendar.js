@@ -143,7 +143,7 @@ export function unended(bd, block, today) {
   return (end.length > 10 ? end : end + 'T24:00') <= today + 'T00:00';   // an all-day end is a whole day
 }
 export function blocksInRange(blocks, fromIso, toIso, blockDays = [], now = null) {
-  const out = [], from = dateOf(fromIso), to = dateOf(toIso), inWin = d => d >= from && d <= to;
+  const out = [], from = dateOf(fromIso), to = dateOf(toIso), inWin = d => d >= from && d <= to, byBlock = Map.groupBy(blockDays, d => d.block_id);   // one pass, not one per block
   for (const b of blocks || []) {
     const dur = minutesBetween(b.starts_at, b.ends_at) || 0;   // an unparseable row degrades to a zero-length block
     // all-day: ends_at is the inclusive last day (as events), so every day of its span is covered and searched back over
@@ -152,7 +152,7 @@ export function blocksInRange(blocks, fromIso, toIso, blockDays = [], now = null
     // ceiling: one day of look-back — a timed block over a day long draws nothing from its third day; widen when one exists
     const allDay = !!b.all_day || b.starts_at.length <= 10, days = allDay ? Math.max(0, Math.round(dur / 1440)) : 1;
     const lo = addMinutes(from, -days * 1440, true), seen = d => d >= lo && d <= to;   // source days the look-back resolves
-    const bds = blockDays.filter(d => d.block_id === b.id);
+    const bds = byBlock.get(b.id) ?? [];
     const push = (start, bd) => {
       // a started day draws at the planned slot (the day's plan, else the rule's time on the day it lives);
       // a stopped one shrinks to its log (actual_*)
