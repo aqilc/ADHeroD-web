@@ -1027,7 +1027,7 @@ document.addEventListener('alpine:init', () => {
           for (const e of outlook.filter(e => e.remind != null)) {
             const start = +new Date(e.start), must = this.pcMustSet[e.id.split('#')[0]] ?? e.high, more = must ? ['', 'must:' + e.id] : [];   // the tag its hush replaces
             const item = { id: e.id, at: start - e.remind * 60e3, until: must ? start : +new Date(e.end), sev: must ? 'alarm' : 'ping', title: e.title,
-              body: [e.allDay ? 'All day' : this.fmtTime(e.start.slice(11, 16)), e.location].filter(Boolean).join(', '), join: e.join || '', more };   // an older exe has no join
+              body: [e.allDay ? 'All day' : this.fmtTime(e.start.slice(11, 16)), e.location].filter(Boolean).join(', '), join: e.join || '', more, outlook: true };   // an older exe has no join
             due.push(item);
             if (must) due.push({ ...item, id: e.id + '#start', at: start, until: +new Date(e.end), sev: rung.has(e.id) ? 'hush' : 'ping' });
           }
@@ -1078,7 +1078,13 @@ document.addEventListener('alpine:init', () => {
               desktopWindow(...item.sev === 'ping' ? ['ping', pinged[0], [item.body, ...pinged.slice(1)].filter(Boolean).join('\n')] : [item.sev, item.title, item.body], item.join, ...item.more ?? []).then(shown => {
                 check.alerts = [{ at: localStamp(new Date()), sev: item.sev, late: Math.round((Date.now() - item.at) / 6e4), join: !!item.join, shown }, ...check.alerts].slice(0, 10);
                 report();
-                if (shown === true) return;
+                if (shown === true) {   // once ever, after ours first rings an Outlook meeting: how to keep its own reminder from ringing it twice
+                  if (item.outlook && !localStorage.getItem('adherod.outlookTip')) {
+                    localStorage.setItem('adherod.outlookTip', '1');
+                    this.notify("If Outlook rang it too, turn its reminders off: Outlook › File › Options › Advanced › untick Show reminders", { actions: [{ label: 'Got it', fn() {} }], timeout: 20000 });
+                  }
+                  return;
+                }
                 localStorage.setItem('adherod.rung', JSON.stringify(JSON.parse(localStorage.getItem('adherod.rung') || '[]').filter(([id]) => id !== item.id)));
                 this.notify(`Windows didn't show the alert for ${item.title}`);
               });
