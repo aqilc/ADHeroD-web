@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>ADHeroD</title>
+<style>
+  /* design.json slate-light / slate-dark */
+  :root { color-scheme: light dark; --bg: #DCEBF1; --panel: #F2F8FB; --ink: #1B2B34; --accent: #006273; --on-accent: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121B22; --panel: #1C2933; --ink: #E4EDF2; --accent: #64D5E7; --on-accent: #121B22; } }
+  body { font: 16px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--ink); max-width: 24rem; margin: 3rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }
+  p { margin: 0 0 1rem; text-wrap: pretty; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 12px; padding: .75rem 1.25rem; background: var(--accent); color: var(--on-accent); cursor: pointer; }
+  button.quiet { background: none; color: var(--accent); border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); padding: .4rem .9rem; }
+  #qr { display: block; width: 100%; max-width: 15rem; margin: 0 auto 1rem; border-radius: 12px; image-rendering: pixelated; }
+  .key { display: flex; align-items: center; justify-content: space-between; gap: .75rem; background: var(--panel); border-radius: 12px; padding: .75rem 1rem; margin: 0 0 1rem; }
+  #key { font: 600 1rem/1.4 ui-monospace, monospace; letter-spacing: .04em; overflow-wrap: anywhere; }
+  .muted { opacity: .72; }
+</style>
+<script type="module" src="friend.js"></script>
+</head>
+<body>
+<section data-state="ask" hidden>
+  <h1>A friend picked you</h1>
+  <p>They'll ask you for a code to open a blocked app.</p>
+  <button class="reveal">Show the setup code</button>
+</section>
+
+<section data-state="opening" hidden><p class="muted">Opening…</p></section>
+
+<section data-state="open" hidden>
+  <h1>Add it to an authenticator app</h1>
+  <img id="qr" alt="Setup QR code">
+  <p id="ios" class="muted" hidden>Touch and hold it, then Add Verification.</p>
+  <div class="key"><span id="key"></span><button id="copy" class="quiet">Copy</button></div>
+  <p>Then send your friend the 6-digit code it shows.</p>
+</section>
+
+<section data-state="used" hidden>
+  <h1>This link was already opened</h1>
+  <p>Ask your friend for a new one.</p>
+</section>
+
+<section data-state="broken" hidden>
+  <h1>This link didn't open</h1>
+  <p>Ask your friend to send a new one.</p>
+</section>
+
+<section data-state="offline" hidden>
+  <h1>Couldn't reach ADHeroD</h1>
+  <button class="reveal">Try again</button>
+</section>
+</body>
+</html>
