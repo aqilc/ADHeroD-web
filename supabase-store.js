@@ -457,8 +457,8 @@ export function createSupabaseStore(client) {
     setHomeLocation: id => patchSettings({ home_location_id: _settings.home_location_id === id ? null : id }),
     currentRegion() { return _settings.current_region ?? 'Home'; },
     setDeskCheck: deskCheck => patchSettings({ desk_check: deskCheck }),
-    // Gmail accounts: {address, sealed (gcal-token's), color, photo}; read fresh so another device's connect shows
-    mailAccounts: async () => (await getSettings()).mail_accounts ?? [],
+    // Gmail accounts: {address, sealed (gcal-token's), color, photo}; realtime's user_settings change brings another device's connect
+    mailAccounts: async () => (await settings()).mail_accounts ?? [],
     setMailAccounts: list => patchSettings({ mail_accounts: list }),
 
     // Trash restore: re-insert deleted rows. A row already live stays (ON CONFLICT DO NOTHING): another device may have
@@ -573,6 +573,9 @@ export function createSupabaseStore(client) {
       async upsert(account, items) {
         const uid = await userId();
         const rows = items.map(c => ({ user_id: uid, account, google_id: c.id, summary: c.summaryOverride ?? c.summary, color: c.backgroundColor, access_role: c.accessRole }));
+        const held = await COLL.gcal_calendars.list().catch(() => []);
+        const same = rows.map(r => held.find(h => ['account', 'google_id', 'summary', 'color', 'access_role'].every(k => h[k] === r[k])));
+        if (same.every(Boolean)) return same;   // nothing changed: a write would only echo to every device as a realtime message
         const { data, error } = await client.from('gcal_calendars').upsert(rows, { onConflict: 'user_id,account,google_id' }).select('*');
         return error ? null : data.map(r => COLL.gcal_calendars.mine(r));
       },
@@ -955,6 +958,7 @@ export function createSupabaseStore(client) {
           else _cAreas = _cAreas.some(a => a.id === rid) ? _cAreas.map(a => a.id === rid ? p.new : a) : [..._cAreas, p.new];
           rebuildIdx(); _onChange?.('area');
         });
+        on('user_settings', p => { if (p.new?.user_id) { _settings = p.new; _cDef = _settings.default_project_id ?? null; rebuildIdx(); } });
         // The side lists: patch the cache straight from the payload, as areas does: no round-trip.
         for (const [table, kind] of Object.entries(SYNC_KINDS)) {
           const c = COLL[table];

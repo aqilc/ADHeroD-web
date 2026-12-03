@@ -239,12 +239,12 @@ export const showsProj = (r, opts = {}) => !!(r.projName || r.isDefaultProj)
 export const rowBodyHtml = (r, opts = {}) => {
   const t = r.t, done = !!t.completed_at, archived = !done && !!t.archived_at;
   // Minimal mode: flat task-line (popup/palette/sweep/ghost). Inert span check + pick-name title + areas + the project at
-  // the right. opts.bare (search and picker rows): no areas, the project as the list draws it; the rest keep the # chip. No wrappers, no badges, no chevron.
+  // the right as the list draws it. opts.bare (search and picker rows): no areas. No wrappers, no badges, no chevron.
   if (opts.minimal) {
     const check = checkHtml(r, 'span', 'sm');
     const chips = opts.bare ? '' : (r.areas || []).map(areaChipHtml).join('');
     const titleHtml = r.titleHtml ?? mdTitle(t.content);
-    return `${check}<span class="pick-name">${titleHtml}</span>${chips ? `<span class="areas inline-flex items-center gap-6 flex-none">${chips}</span>` : ''}${opts.bare ? projAtHtml(r) : projChipHtml(r.projName, r.isDefaultProj)}`;
+    return `${check}<span class="pick-name">${titleHtml}</span>${chips ? `<span class="areas inline-flex items-center gap-6 flex-none">${chips}</span>` : ''}${projAtHtml(r)}`;
   }
   const showProj = showsProj(r, opts);
   const badges = opts.badges !== false;
@@ -284,13 +284,6 @@ export const rowBodyHtml = (r, opts = {}) => {
   // on the rail (its node ticks it, app.js onRowClick). It stands in for the description, which stays in the composer.
   const step = r.step && !done ? `<div class="step-block" style="--pc:${esc(r.pc)}"><div class="row-step"><span class="chk-txt">${chkMd(r.step.txt)}</span></div>${r.step.desc ? `<div class="step-desc truncate">${chkMd(r.step.desc)}</div>` : ''}${r.next
     ? `<div class="step-next flex items-center" data-ci="${r.next.ci}"><span class="chk-rect step-node" role="checkbox" aria-checked="false" aria-label="Tick the next step"></span><span class="step-next-txt truncate min-w-0">${chkMd(r.next.txt)}</span></div>` : ''}</div>` : '';
-  // Plan's tray: one flat line — check, title, project, when (a Steps row adds its step block). Nothing that unfolds, nests or ages.
-  // Desktop: its checklist, notes and relations ride as marks the ladder moves onto line 2 once one exists (app.js _ladder).
-  if (opts.tray && opts.typed === false) {
-    if (step) return check + `<div class="body grow min-w-0">${row1(proj, sched + dl + due + rep)}${step}</div>`;   // a Steps row leads with its step, as in the list
-    const fill = trayFill();
-    return check + `<div class="body grow min-w-0">${row1(proj, sched + dl + due + rep)}${fill ? `<span class="l2-fill flex items-center">${fill}</span>` : ''}</div>`;
-  }
   // One chip per item, blockers then files; the ladder drops names one at a time and rolls a kind's >3 into its first chip's count (app.js _relIcon).
   // A typed row's line 2 has no width ladder, so 4+ of a kind roll on count as they render: the first chip stands for them (_relIcon's look).
   const typed = opts.typed !== false, kinds = {}, seen = {};
@@ -319,17 +312,20 @@ export const rowBodyHtml = (r, opts = {}) => {
   // Line 1 ends in size and the date as desktop's pill, its repeat glyph inside (the tray keeps the word in its
   // bucket's color); line 2 reads deadline, areas, place, relations, then the project at the far right.
   // A phone's line 2 rides up beside the title when it fits or is only the project (app.js _lift).
-  const desk = !typed && !step && opts.desc !== false;   // the desktop list row; desc:false is the desk sticky, which keeps the row below
-  if (!typed && !desk) return chev + check + `<div class="body grow min-w-0">${row1(areas + proj + rels, sched + est + dl + loc + due + rep)}${step || desc}${chk}</div>`;   // a one-line row (the desk sticky, a desktop Steps row)
   const chip = ['overdue', 'missed'].includes(r.due?.kind), tint = !chip && r.dueQ ? ` style="--tc:var(--q-${r.dueQ})"` : '';
-  const pill = desk || !opts.tray, when = pill ? due : badges && r.due ? `<span class="badge ${chip ? '' : 'w '}${esc(r.due.kind || '')} inline-flex items-center"${tint}><span>${esc(r.due.label + (r.dueTime ? ' ' + r.dueTime : ''))}</span></span>` : '';
+  const pill = !typed || !opts.tray, when = pill ? due : badges && r.due ? `<span class="badge ${chip ? '' : 'w '}${esc(r.due.kind || '')} inline-flex items-center"${tint}><span>${esc(r.due.label + (r.dueTime ? ' ' + r.dueTime : ''))}</span></span>` : '';
   const repeat = m(badges && t.recurrence && !(pill && r.due), repHref.slice(1), '', 'rep');   // a pill's repeat glyph rides inside it
+  const flag = r.dlSame ? '' : dl, where = showProj ? projAtHtml(r) : '';
+  // Desktop draws one row everywhere (list, sticky, Steps, Plan's tray): areas and relations by the title; the right group opens
+  // on the project and ends on the date; with no date, size, deadline, place, repeat. A Steps row's step stands in for the note.
+  // The tray unfolds and ages nothing: no chevron, checklist or note; its checklist, notes and relations ride as marks (app.js _ladder).
+  if (!typed) {
+    const tray = opts.tray, fill = tray && !step ? trayFill() : '';
+    return (tray ? '' : chev) + check + `<div class="body dsk grow min-w-0">${row1(areas + (tray ? '' : rels), where + sched + (when ? flag + loc + est : est + flag + loc) + repeat + when)}${fill && `<span class="l2-fill flex items-center">${fill}</span>`}${tray ? step : (step || desc) + chk}</div>`;
+  }
   // A Steps row keeps every chip on its title line, so the step never reads as a task; its date and marks are the typed row's.
   if (step && opts.tray) return check + `<div class="body typed grow min-w-0">${row1(proj, sched + dl + repeat + when)}${step}</div>`;
   if (step) return chev + check + `<div class="body typed grow min-w-0">${row1(areas + proj + rels, sched + est + dl + loc + repeat + when)}${step}</div>`;
-  const flag = r.dlSame ? '' : dl, where = showProj ? projAtHtml(r) : '';
-  // Areas by the title; the right group opens on the project and ends on the date; with no date, today's order for size, deadline, place, repeat.
-  if (desk) return chev + check + `<div class="body dsk grow min-w-0">${row1(areas + rels, where + sched + (when ? flag + loc + est : est + flag + loc) + repeat + when)}${desc}${chk}</div>`;
   // The tray's typed row keeps line 1 and the project; its checklist, notes and relations ride on line 2 as marks.
   if (opts.tray) {
     const fill = trayFill();

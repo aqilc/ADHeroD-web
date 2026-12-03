@@ -5,6 +5,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ADHeroD</title>
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <!-- Phone size catches Samsung's fine-pointer report; large screens with a mouse keep desktop controls. -->
 <script>if (navigator.maxTouchPoints > 0 && (Math.min(screen.width, screen.height) < 600 || !matchMedia('(any-pointer: fine)').matches)) document.documentElement.classList.add('touch');</script>
 <link rel="stylesheet" href="./styles.css">
@@ -242,12 +243,12 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
 
         <!-- unified filter menu: every fragment one click deep; a phone's opens as a sheet over this scrim -->
         <div class="lsw-scrim" :class="{ on: listSheet() }"></div>
-        <div class="pop lc-pop ls-add-pop" :class="{ 'sheet full': phoneDock() }" x-show="listMenu === 'add'" x-cloak x-transition:leave="lc-anim" x-transition:leave-start="lc-show" x-transition:leave-end="lc-hide" x-effect="listMenu !== 'add' && phoneDock() && $el.style.display !== 'none' && liftWhileLeaving($el)" @click.document="listMenu === 'add' && outside($event, $el) && (listMenu = null)">
+        <div class="pop lc-pop ls-add-pop" :class="{ 'sheet full': phoneDock() }" x-show="listMenu === 'add'" x-cloak x-transition:leave="lc-anim" x-transition:leave-start="lc-show" x-transition:leave-end="lc-hide" x-effect="listMenu === 'add' ? qfHost($el) : phoneDock() && $el.style.display !== 'none' && liftWhileLeaving($el)" @click.document="listMenu === 'add' && outside($event, $el) && (listMenu = null)">
           <div class="sheet-top">Filter</div>
           <div class="pop-sub-head">Importance</div>
           <div class="ls-prow flex gap-6">
             <template x-for="v in availImp()" :key="v">
-              <button type="button" class="pri-chip" :class="{ sel: qfImp.includes(v) }" :style="'--pc:' + pc(v)" @click="toggleQfImp(v)">
+              <button type="button" class="pri-chip" :class="{ sel: qfS().qfImp.includes(v) }" :style="'--pc:' + pc(v)" @click="toggleQfImp(v)">
                 <svg class="ico"><use :href="impIcon(v)"/></svg><span x-text="impName(v)"></span>
               </button>
             </template>
@@ -258,7 +259,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
               <!-- the composer's area pop-up chips, verbatim (areaOptHtml + tier): one look for "areas" everywhere -->
               <div class="area-grid area-cluster items-center">
                 <template x-for="a in areas" :key="a.id">
-                  <button type="button" class="area-opt" :class="areaTier(a.id) + (qfAreas.includes(a.id) ? ' on' : '')" :style="'--tc:' + (a.color || areaDefault)" @click="toggleQfArea(a.id)" x-html="areaOptHtml(a, qfAreas.includes(a.id))"></button>
+                  <button type="button" class="area-opt" :class="areaTier(a.id) + (qfS().qfAreas.includes(a.id) ? ' on' : '')" :style="'--tc:' + (a.color || areaDefault)" @click="toggleQfArea(a.id)" x-html="areaOptHtml(a, qfS().qfAreas.includes(a.id))"></button>
                 </template>
               </div>
             </div>
@@ -267,16 +268,16 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           <!-- each choice wears the date badge it filters for -->
           <div class="ls-due">
             <template x-for="o in [['today','Today','i-cal','today'],['overdue','Overdue','i-clock','overdue'],['has','Has a date','i-cal','soon'],['none','No date','i-circle','none']]" :key="o[0]">
-              <button type="button" class="badge" :class="o[3] + (qfDue === o[0] ? ' sel' : '')" :aria-pressed="qfDue === o[0]" @click="setQfDue(o[0])"><svg class="ico"><use :href="'#' + o[2]"/></svg><span x-text="o[1]"></span></button>
+              <button type="button" class="badge" :class="o[3] + (qfS().qfDue === o[0] ? ' sel' : '')" :aria-pressed="qfS().qfDue === o[0]" @click="setQfDue(o[0])"><svg class="ico"><use :href="'#' + o[2]"/></svg><span x-text="o[1]"></span></button>
             </template>
           </div>
           <div class="pop-sub-head">Include</div>
           <div class="ls-inc">
-            <template x-for="l in [['open', 'Open', 'i-circle', qfOpen, () => toggleQfOpen()], ['done', 'Done', 'i-check', showCompleted, () => toggleShowCompleted()], ['archived', 'Archived', 'i-archive', qfArchived, () => toggleQfArchived()]]" :key="l[0]">
+            <template x-for="l in [['open', 'Open', 'i-circle', qfS().qfOpen, () => toggleQfOpen()], ['done', 'Done', 'i-check', qfS().showCompleted, () => toggleQfDone()], ['archived', 'Archived', 'i-archive', qfS().qfArchived, () => toggleQfArchived()]]" :key="l[0]">
               <button type="button" class="pri-chip tog" :class="{ sel: l[3] }" :aria-pressed="l[3]" :disabled="lastLens(l[3])" @click="l[4]()"><svg class="ico"><use :href="'#' + l[2]"/></svg><span x-text="l[1]"></span></button>
             </template>
           </div>
-          <button type="button" class="pop-item ls-save" x-show="qfActive()" @click="lsSaveFilter()">Save as filter…</button>
+          <button type="button" class="pop-item ls-save" x-show="!filterEdit && qfActive()" @click="lsSaveFilter()">Save as filter…</button>
         </div>
 
         <!-- sort yields space to tokens: crowded+manual → a bare ⇅; crowded+set → "by X" (info survives, charm doesn't)
@@ -826,7 +827,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
                   <div class="lp-row">
                     <template x-for="ch in row.chips" :key="ch.id">
                       <button type="button" class="c inline-flex items-center" :class="locChipCls(ch.id)" @click="toggleLocId(ch.id)">
-                        <svg class="ico tkk" x-show="draft.location?.ids?.includes(ch.id)"><use href="#i-check"/></svg><span x-text="ch.name"></span>
+                        <svg class="ico tkk" x-show="draft.location?.ids?.includes(ch.id)"><use href="#i-check"/></svg><svg class="ico lp-pin" x-show="!draft.location?.ids?.includes(ch.id)"><use href="#i-pin"/></svg><span x-text="ch.name"></span>
                       </button>
                     </template>
                     <button type="button" class="c g" x-show="row.more > 0" @click="locExpandRegion(row.region)" x-text="'+' + row.more + ' more'"></button>
@@ -857,11 +858,17 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           <input type="text" class="cal-type" x-show="pop === 'due'" :placeholder="dreg === 'by' ? 'Deadline (friday, in 2 weeks)' : 'Date or repeat (every 2 weeks)'" x-model="draft.dateText" x-ref="calType" @input="applyDateText(false)" @keydown.enter.prevent="applyDateText(true)" @keydown.stop="$event.key === 'Escape' && escape()">
           <!-- due: scheduling suggestions + clear chip -->
           <div class="cal-quick" x-show="pop === 'due'">
+            <!-- find a time: at the putting-off moment, the composer's own First step (one text, saved with the task); Enter moves on to the picks -->
+            <div class="entry chk ghost step-ghost when-step" :class="{ active: chkGhost.length }" x-show="calStep"><span class="ghost-check"></span><textarea class="entry-txt" rows="1" placeholder="First step" x-model="chkGhost" @input="setTaskType('steps')" @keydown.enter.prevent="$el.closest('.pop').querySelector('.sug, .slot')?.focus()" @keydown.stop="$event.key === 'Escape' && escape()"></textarea></div>
             <!-- each register's own suggestions: the date pop's write the do date, the deadline pop's the deadline -->
             <!-- the rows are ONE Tab stop (the first); ↑/↓ walk them, Enter is the button's own click -->
             <template x-for="(s, si) in calSuggestions()" :key="s.iso">
-              <button type="button" class="pop-item sug" :tabindex="si ? -1 : 0" :style="`--sug: var(--${s.key === 'today' ? 'today-fill' : 'q-' + s.key})`" @click="calSugApply(s.iso)" @keydown.down.prevent="$el.nextElementSibling?.closest('.sug')?.focus()" @keydown.up.prevent="$el.previousElementSibling?.closest('.sug')?.focus()"><svg class="ico"><use :href="s.key === 'today' ? '#i-tag-star' : '#i-' + s.icon"/></svg><span x-text="s.label"></span><span class="rt" x-text="s.hint"></span></button>
+              <button type="button" class="pop-item sug" :tabindex="si ? -1 : 0" :style="`--sug: var(--${s.key === 'today' ? 'today-fill' : 'q-' + s.key})`" @click="calSugApply(s.iso)" @keydown.down.prevent="sugStep($el, 1)" @keydown.up.prevent="sugStep($el, -1)"><svg class="ico"><use :href="s.key === 'today' ? '#i-tag-star' : '#i-' + s.icon"/></svg><span x-text="s.label"></span><span class="rt" x-text="s.hint"></span></button>
             </template>
+            <!-- free times on the plan: a pick writes the day and its time and closes, as a quick row -->
+            <div class="tq" x-show="calSlots().length"><template x-for="s in calSlots()" :key="s.at">
+              <button type="button" class="slot" tabindex="-1" @click="calSlotApply(s.at)" @keydown.down.prevent="sugStep($el, 1)" @keydown.up.prevent="sugStep($el, -1)" x-text="s.label"></button>
+            </template></div>
             <button type="button" class="pop-item clear" x-show="dreg === 'on' && (draft.on || draft.recurrence)" @click="draft.on = ''; draft.dueTime = ''; draft.part = ''; draft.recurrence = null; pop = null"><svg class="ico"><use href="#i-circle"/></svg><span>No date</span></button>
             <button type="button" class="pop-item clear" x-show="dreg === 'by' && dlSet()" @click="draft.available_from = ''; draft.deadline_at = ''; pop = null"><svg class="ico"><use href="#i-circle"/></svg><span>No deadline</span></button>
           </div>
@@ -1736,7 +1743,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
 
   <!-- ── Modal dialogs: confirm, shortcuts, trash, palette, filter editor ── -->
   <!-- All modal dialogs live in one backdrop; clicking it closes every open dialog (closeDialogs). -->
-  <div class="dialog-backdrop" :class="{ 'palette-backdrop': palette.open, draft: !anyDialog(), docked: popDock && pop?.startsWith('cl') }" x-show="anyDialog() || clDraft()" x-cloak @click="closeDialogs()">
+  <div class="dialog-backdrop" :class="{ 'palette-backdrop': palette.open, draft: !anyDialog(), docked: popDock && pop?.startsWith('cl') }" x-show="anyDialog() || clDraft()" x-cloak @click="closeDialogs()" @pointerdown="dlgSheetDown($event)" @pointermove="sheetMove($event)" @pointerup="sheetUp($event)" @pointercancel="sheetUp($event)">
 
     <!-- Import preview: a pasted {"adherod":1} payload and a dropped .ics both land here. Nothing is written until
          it validates clean: a problem lists itself and the confirm button stays disabled. -->
@@ -1931,12 +1938,11 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           </div>
           <template x-for="loc in locationsIn(r)" :key="loc.id">
             <div class="loc-row flex items-center gap-6" :class="{ ed: hoursEd?.id === loc.id }" draggable="true" @dragstart="dragLocId = loc.id" @dragend="dragLocId = null; dragOverRegion = null">
+              <button class="oh-btn loc-pin flex-none inline-flex items-center" :class="{ on: loc.address }" :title="loc.address ? 'Change address' : 'Add address'" @click="openAddr(loc)"><svg class="ico"><use href="#i-pin"/></svg></button>
               <input class="inp grow" type="text" placeholder="Place name" :value="loc.name" @change="patchLocation(loc.id, { name: $event.target.value.trim() || loc.name })">
               <template x-if="!loc.hours && homeLocationId !== loc.id && hoursEd?.id !== loc.id">
                 <button class="oh-btn flex-none inline-flex items-center" title="Add hours" @click="openHours(loc)"><svg class="ico"><use href="#i-clock"/></svg></button>
               </template>
-              <!-- hidden, not removed, once set: the clock and trash keep their columns across rows -->
-              <button class="oh-btn flex-none inline-flex items-center" title="Add address" :style="{ visibility: loc.address || addrEd?.id === loc.id ? 'hidden' : '' }" @click="openAddr(loc)"><svg class="ico"><use href="#i-pin"/></svg></button>
               <button class="loc-del flex-none inline-flex items-center" title="Delete place" @click="deleteLocation(loc.id)"><svg class="ico"><use href="#i-trash"/></svg></button>
               <button class="loc-home flex-none inline-flex items-center" :class="{ on: homeLocationId === loc.id }" :title="homeLocationId === loc.id ? 'Home' : 'Set as home'" @click="setHomeLocation(loc.id)"><svg class="ico"><use href="#i-tag-home"/></svg></button>
               <!-- address: a search under the row (a hit saves, an emptied line clears, Esc drops), read back under the name with Maps -->
@@ -2001,14 +2007,41 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
     </div>
 
     <!-- Filter editor: name + AQL textarea + live count -->
-    <div class="dialog filter-editor" role="dialog" aria-modal="true" aria-label="Filter" @click.stop x-show="filterEdit">
+    <div class="dialog filter-editor" role="dialog" aria-modal="true" aria-label="Filter" @click.stop="listMenu === 'add' && !$event.target.closest('.ls-add-pop') && (listMenu = null)" x-show="filterEdit">
       <div class="fe-head">
         <input class="inp grow fe-name" x-ref="filterName" type="text" placeholder="Filter name" :value="filterEdit?.name" @input="filterEdit.name = $event.target.value">
         <span class="fe-count" x-text="(n => n === 1 ? '1 task' : n + ' tasks')(filterMatches().length)"></span>
       </div>
       <div class="fe-body">
-        <textarea class="fe-query" placeholder="importance:must due:overdue" :value="filterEdit?.query" @input="filterEdit.query = $event.target.value"></textarea>
-        <p class="fe-hint"><span class="fe-tok"><span class="pring"></span>#project</span> <span class="fe-tok"><svg class="ico"><use href="#i-tag-tag"/></svg>@area</span> <code>importance:must</code> <code>due:overdue</code> <code>deadline:eow</code> <code>is:archived</code> <code>is:recurring</code> <code>in:description</code><br>Combine with <code>AND</code> <code>OR</code> <code>NOT</code> <code>( )</code></p>
+        <!-- the query as the list's own filter line (its tokens, ×, + and Filter menu) while the menu can say it -->
+        <template x-if="filterEdit && feFacets()">
+          <div class="ls-sent fe-line flex items-center">
+            <span class="ls-verb">showing</span>
+            <template x-if="!qfFacets(feFacets())">
+              <button type="button" class="ls-word ls-subj" @click.stop="listMenu = listMenu === 'add' ? null : 'add'" x-text="'everything'" aria-label="Filter tasks" aria-haspopup="menu" :aria-expanded="listMenu === 'add'"></button>
+            </template>
+            <template x-for="f in qfFragments(feFacets())" :key="f.k">
+              <span class="ls-frag">
+                <template x-if="'verb' in f"><span class="ls-verb" x-text="f.verb"></span></template>
+                <span class="ls-tok inline-flex items-center rounded-pill" :class="f.cls || ''" :style="'--tc:' + f.col">
+                  <button type="button" aria-haspopup="menu" :aria-expanded="listMenu === 'add'" :aria-label="f.aria + ': ' + f.label" :title="f.aria + ': ' + f.label" @click.stop="listMenu = listMenu === 'add' ? null : 'add'">
+                    <template x-if="f.flag"><span class="ls-flag"></span></template>
+                    <template x-if="f.dot"><span class="lc-dot rounded-full flex-none" :style="'background:' + f.col"></span></template>
+                    <template x-for="i in f.icos || []" :key="i"><svg class="ico ls-ico"><use :href="'#' + i"/></svg></template>
+                    <span class="ls-lbl" x-text="f.label"></span>
+                  </button>
+                  <button type="button" class="ls-x" :aria-label="'Clear ' + f.aria + ' filter'" @click.stop="clearQfFacet(f.k)">×</button>
+                </span>
+              </span>
+            </template>
+            <template x-if="qfFacets(feFacets())">
+              <button type="button" class="ls-word ls-more" title="Add another filter" @click.stop="listMenu = listMenu === 'add' ? null : 'add'" aria-label="Add another filter" aria-haspopup="menu" :aria-expanded="listMenu === 'add'" x-text="qfFacets(feFacets()) > 1 ? '+' : '+ and…'"></button>
+            </template>
+          </div>
+        </template>
+        <button type="button" class="pop-item fe-astext" :class="{ open: feText() }" :disabled="!feFacets()" :aria-expanded="feText()" @click="filterEdit.text = !feText()"><span>Edit as text</span><svg class="ico"><use href="#i-chev-r"/></svg></button>
+        <textarea class="fe-query" x-show="feText()" placeholder="importance:must due:overdue" :value="filterEdit?.query" @input="filterEdit.query = $event.target.value"></textarea>
+        <p class="fe-hint" x-show="feText()"><span class="fe-tok"><span class="pring"></span>#project</span> <span class="fe-tok"><svg class="ico"><use href="#i-tag-tag"/></svg>@area</span> <code>importance:must</code> <code>due:overdue</code> <code>deadline:eow</code> <code>is:archived</code> <code>is:recurring</code> <code>in:description</code><br>Combine with <code>AND</code> <code>OR</code> <code>NOT</code> <code>( )</code></p>
         <div class="fe-preview" x-show="filterEdit?.query?.trim()" x-cloak>
           <template x-for="t in filterMatches().slice(0, 50)" :key="t.id">
             <div class="palette-row task-line fe-prev-row" x-html="taskLine(t, null, true)"></div>
@@ -2121,7 +2154,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           </div></template></template>
         </div>
         <div class="field" x-show="areas.length" @click.document.capture="clPopAway('clArea', $event, $el)">
-          <button type="button" class="chip chip-area inline-flex items-center" :class="{ set: blockEdit.areas.length }" :style="'--cc:' + (areaObjs(blockEdit.areas)[0]?.color || 'var(--ink)')" title="Areas" aria-haspopup="dialog" :aria-expanded="pop === 'clArea'" @click="togglePop('clArea', $el)"><svg class="ico"><use :href="blockEdit.areas.length ? '#i-tag-fill' : '#i-tag-line'"/></svg><span x-text="areaObjs(blockEdit.areas).map(a => a.name).join(', ') || 'Areas'"></span></button>
+          <button type="button" class="chip chip-area inline-flex items-center" :class="{ set: blockEdit.areas.length }" :style="'--cc:' + (areaObjs(blockEdit.areas)[0]?.color || 'var(--ink)')" title="Areas" aria-haspopup="dialog" :aria-expanded="pop === 'clArea'" @click="togglePop('clArea', $el)"><svg class="ico"><use :href="blockEdit.areas.length ? '#i-tag-fill' : '#i-tag-tag'"/></svg><span x-text="areaObjs(blockEdit.areas).map(a => a.name).join(', ') || 'Areas'"></span></button>
           <template x-if="pop === 'clArea'"><template x-teleport="body"><div class="pop cl-pop area-pop" :class="{ dock: popDock }" :style="popStyle()">
             <div class="area-grid area-cluster items-center">
               <template x-for="l in areas" :key="l.id">
@@ -2163,7 +2196,7 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
           </template>
           <template x-if="clBlockDay(blockEdit.id, blockEdit.viewIso)?.status === 'running'">
             <span class="blk-today-actions">
-              <span class="blk-today-state" x-text="'Started ' + fmtTime((clBlockDay(blockEdit.id, blockEdit.viewIso).actual_start || '').slice(11, 16)) + (clUnended(clBlockDay(blockEdit.id, blockEdit.viewIso)) ? ', didn\'t end' : '')"></span>
+              <span class="blk-today-state" x-text="'Started ' + _clClock(clBlockDay(blockEdit.id, blockEdit.viewIso).actual_start || '') + (clUnended(clBlockDay(blockEdit.id, blockEdit.viewIso)) ? ', didn\'t end' : '')"></span>
               <span class="blk-today-lead" x-text="clBlockLead(blockEdit.id)?.content || ''"></span>
               <template x-if="!clUnended(clBlockDay(blockEdit.id, blockEdit.viewIso))"><button type="button" class="chip blk-stop inline-flex items-center" @click="clStopBlock(blockEdit.id, blockEdit.viewIso)"><svg class="ico"><use href="#i-square"/></svg><span>Stop now</span></button></template>
               <button type="button" class="chip blk-undo inline-flex items-center" @click="clUndoBlockDay(blockEdit.id, blockEdit.viewIso)">Undo</button>
@@ -2195,8 +2228,8 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
     </div></template>
 
     <!-- Delete-project / delete-task-with-subtasks / merge-project: one dialog parameterized on kind (a merge is a delete that moves its tasks) -->
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="delAsk?.merge ? 'Merge' : 'Delete'" :class="{'del-sub-dialog': delAsk?.kind==='task'}" @click.stop x-show="delAsk" x-cloak>
-      <p><b><span x-text="delAsk?.merge ? 'Merge' : 'Delete'"></span> "<span x-text="delAsk?.name"></span>"?</b></p>
+    <div class="dialog ask-dlg" role="dialog" aria-modal="true" :aria-label="delAsk?.merge ? 'Merge' : 'Delete'" :class="{'del-sub-dialog': delAsk?.kind==='task'}" @click.stop x-show="delAsk" x-cloak>
+      <div class="sheet-head" x-text="(delAsk?.merge ? 'Merge' : 'Delete') + ' “' + delAsk?.name + '”?'"></div>
       <p class="dialog-sub" x-show="!delAsk?.merge">It <span x-text="delAsk?.kind==='project'?'holds':'has'"></span> <b x-text="delAsk?.count"></b> <span x-text="delAsk?.kind==='project'?'task':'subtask'"></span><span x-show="delAsk?.count!==1">s</span>. What should happen to them?</p>
       <div class="seg" x-show="!delAsk?.merge">
         <button type="button" :class="{ on: delAsk?.mode==='move' }" @click="delAsk.mode='move'">Move them</button>
@@ -2218,8 +2251,9 @@ if (mode !== 'system') document.documentElement.dataset.theme = mode;
     </div>
 
     <!-- Generic confirm dialog (yes/no prompts: cascade-complete, show-in-overview, …) — last, so a phone stacks it above any dialog -->
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="confirm?.message" @click.stop x-show="confirm">
-      <p x-text="confirm?.message"></p>
+    <div class="dialog ask-dlg" role="dialog" aria-modal="true" :aria-label="confirm?.message" @click.stop x-show="confirm">
+      <div class="sheet-head" x-text="confirmHead()[0]"></div>
+      <p class="dialog-sub" x-show="confirmHead()[1]" x-text="confirmHead()[1]"></p>
       <template x-if="confirm?.bodyHtml"><div x-html="confirm.bodyHtml"></div></template>
       <div class="dialog-actions flex items-center gap-8">
         <button class="ghost danger" x-show="confirm?.altLabel" @click="confirmYes('onAlt')" x-text="confirm?.altLabel"></button><span class="spacer" x-show="confirm?.altLabel"></span>

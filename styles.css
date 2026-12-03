@@ -28,7 +28,7 @@ body {
 }
 button { font: inherit; cursor: pointer; border: none; background: none; }   /* background too: UA grey leaks into any row that forgets to clear it */
 input, textarea, select { font: inherit; color: var(--ink); }
-h1, h2 { font-family: var(--font-display); }   /* topbar/auth/goal-empty headings; .cl-period overrides back to sans below */
+h1, h2 { font-family: var(--font-display); }   /* every heading, the calendar title included */
 :focus-visible, .cl-wh-n:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }   /* keyboard focus ring, app-wide; .cl-wh-n's all:unset would clear it */
 kbd { font: inherit; font-size: var(--fs-11); color: var(--muted); background: light-dark(color-mix(in srgb, var(--panel) 70%, transparent), color-mix(in srgb, var(--ink) 6%, transparent)); border: 1px solid var(--edge); border-radius: var(--r-6);
   box-shadow: inset 0 -1px 0 var(--edge), 0 1px 1px light-dark(var(--hair), rgb(0 0 0 / .4)); padding: 1px var(--sp-6); margin: 0 1px; }   /* keycap: the lower lip and drop read as a key, not a box */
@@ -283,10 +283,10 @@ kbd { font: inherit; font-size: var(--fs-11); color: var(--muted); background: l
 .rl-wrap.rl-focus .rl-box { border-radius: var(--r); border-color: var(--rlc, var(--accent)); background: color-mix(in srgb, var(--rlc, var(--accent)) 14%, var(--panel)); }
 .rl-ic { width: 28px; height: 28px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--muted); }   /* an uncolored glyph (Backlog, a filter) is muted like an uncolored project ring, never the text's ink */
 .rl-ic .ico { width: 18px; height: 18px; flex: none; }
-/* A project's mark in every slot: done share (--p 0–1) as an arc on its track, in --pc, no fill inside.
-   Tints are transparent: any background. */
+/* A project's mark in every slot: done share (--p 0–1) as an arc one shade from --pc (deeper in light, lighter and a little softer in dark to stay in sRGB: a mix toward ink went mud),
+   on a track in --pc itself, no fill inside. A 40% faded track measured 1.66:1 on the card at 0% (bar 3:1); a thinner track blurs under 1px at 1x. */
 .pring { display: inline-block; width: 15px; height: 15px; flex: none; border-radius: 50%;
-  background: conic-gradient(var(--pc) calc(var(--p) * 360deg), color-mix(in srgb, var(--pc) 40%, transparent) 0);
+  background: conic-gradient(light-dark(oklch(from var(--pc) calc(l - .16) c h), oklch(from var(--pc) calc(l + .15) calc(c * .8) h)) calc(var(--p) * 360deg), var(--pc) 0);
   mask: radial-gradient(farthest-side, transparent calc(74% - .5px), #000 74%); }
 .rl-ic.pring { width: 20px; height: 20px; margin: var(--sp-4); }   /* the 28px glyph box, ring at the 18px glyphs' ink */
 .rl-nm { flex: 1; font-size: var(--fs-15); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -336,8 +336,10 @@ kbd { font: inherit; font-size: var(--fs-11); color: var(--muted); background: l
 /* Shared dialog bits (used by the delete-project modal and any custom-content dialog). */
 .dialog-sub { font-size: var(--fs-13); color: var(--muted); margin: var(--sp-6) 0 var(--sp-12); }
 /* the dialog's project picker: the composer's # list, set in the dialog's flow */
-.pick-list { display: flex; flex-direction: column; padding: var(--sp-4); margin-bottom: var(--sp-12); border: 1px solid var(--hair); border-radius: var(--r-8);
-  > div { max-height: 220px; overflow-y: auto; } }
+.pick-list { display: flex; flex-direction: column; margin-bottom: var(--sp-12); border: 1px solid var(--edge); border-radius: var(--r-8); overflow: hidden;   /* one seam: the frame is the field */
+  &:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }   /* .inp:focus */
+  .pop-input { margin: 0; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: none; outline: none; }
+  > div { max-height: 220px; overflow-y: auto; padding: var(--sp-4); } }
 
 /* ---- App content (right pane) ---- */
 /* full-width padding (not max-width+margin) so margin-area wheel events scroll natively, not via JS */
@@ -944,7 +946,7 @@ mark.hl { background: var(--hl); color: var(--ink); }   /* ==x== is a highlighte
 .typed .r1l:has(> .row-sub) > .title { min-width: 3em; flex-shrink: 1000; }   /* the title gives way first, never past 3em */
 /* The desktop list row: the typed row's kinds at the desk row's sizes (date 11, areas 11 600, marks 12). */
 html:not(.touch) .dsk {
-  .row1 { min-height: 19px; }   /* 35 tall with or without a date pill; a Steps row's rail hangs off its own 18 */
+  &:not(:has(> .step-block), .cl-side-list *) .row1 { min-height: 19px; }   /* 35 tall with or without a date pill; a Steps row's rail hangs off its own 18, the tray's rows keep their 28 */
   :is(.r1r, .r1l) { align-items: baseline; }   /* one text baseline for the cluster, and for the areas and project beside the title */
   :is(.r1r, .r1l) > :is(.m, .proj-at), .row-rel { line-height: 15px; }   /* the capsule's line box: on that baseline each 12px word stays inside the date pill's 18.9 box, which sets the row's height */
   :is(.m, .area, .proj-at, .badge, .row-rel) > span { align-self: baseline; }   /* an item's baseline is its word's, not its leading glyph's bottom */
@@ -961,8 +963,8 @@ html:not(.touch) .dsk {
   .proj-at { gap: var(--sp-5); font-size: var(--fs-12); color: var(--ink); font-weight: 500;
     .pring { width: 1em; height: 1em; translate: 0 calc((1em - 1cap) / 2); } > .ico { width: 1.1em; height: 1.1em; flex: none; color: var(--faint); } }   /* the pie on its name's capitals */
 }
-/* Desktop tags: every list row's and the drag ghost's. A phone's stay in .typed above. */
-html:not(.touch) :is(.surface-lists .item, .dsk) {
+/* Desktop tags: every list row's, the drag ghost's and every task line's (pickers, wells, sweep). A phone's stay in .typed above. */
+html:not(.touch) :is(.surface-lists .item, .dsk, .task-line) {
   .area { border: 0; line-height: 17px; margin-block: -1px; color: color-mix(in oklab, var(--tc) 50%, var(--ink)); padding: 0 calc(var(--sp-4) + 1px); font-size: var(--fs-11); font-weight: 500; background: color-mix(in srgb, var(--tc) 22%, transparent); }   /* 15 + its 1px border, given to box and text; the -1px margins keep the title still */
   .area svg.ico { width: 11px; height: 11px; }
   .icons-only { .areas { height: 17px; background: color-mix(in srgb, var(--tc, var(--muted)) 22%, transparent); } .area { padding: 0; line-height: 15px; background: none; } }
@@ -1270,11 +1272,12 @@ body > .pop { z-index: 61; }   /* an open menu stands over the toasts (#notif-st
 .pri-chip {
   display: inline-flex; align-items: center; gap: var(--sp-6); padding: var(--sp-6) var(--sp-10); border: none; border-radius: var(--r-8);
   font-size: var(--fs-12); font-weight: 600;
-  background: color-mix(in srgb, var(--pc) 15%, transparent);
+  --tw: 15%; --tk: .5;   /* dark keeps the color's hue (a 15% mix over the dark sheet read yellow as olive, orange as brown) at about half its lightness, so the glyph in --pc holds 3:1 on it; .6 chroma keeps yellow inside sRGB */
+  background: light-dark(color-mix(in srgb, var(--pc) var(--tw), transparent), oklch(from var(--pc) calc(l * var(--tk)) calc(c * .6) h));
   color: var(--ink);
   .ico { color: var(--pc); width: 13px; height: 13px; }
-  &:hover:where(:not(.touch *)) { background: color-mix(in srgb, var(--pc) 24%, transparent); }
-  &.sel { background: color-mix(in srgb, var(--pc) 28%, transparent); box-shadow: inset 0 0 0 1.5px var(--pc); }
+  &:hover:where(:not(.touch *)) { --tw: 24%; --tk: .52; }
+  &.sel { --tw: 28%; --tk: .54; box-shadow: inset 0 0 0 1.5px var(--pc); }
   &.tog { flex: 1; justify-content: center; --pc: var(--muted); color: var(--muted); &.sel { --pc: var(--accent); color: var(--ink-hi); box-shadow: none; } }   /* a toggle: grey off, an accent fill on */
   &:disabled { cursor: default; }
 }
@@ -1292,6 +1295,8 @@ body > .pop { z-index: 61; }   /* an open menu stands over the toasts (#notif-st
   border-bottom: 1px solid var(--hair); margin-bottom: var(--sp-2);
   .sug .ico { color: var(--sug); }
 }
+/* First step in the When pop: the first row of its list, its node and text on the rows' glyph and text columns */
+.when-step { min-height: 28px; align-items: center; gap: var(--sp-8); padding-inline: var(--sp-8); .ghost-check { width: 15px; height: 15px; } .entry-txt { font-size: var(--fs-13); } }
 
 .cal-head {
   padding: 1px var(--sp-4) var(--sp-6);
@@ -1449,13 +1454,14 @@ body > .pop { z-index: 61; }   /* an open menu stands over the toasts (#notif-st
     em { font-style: normal; font-size: var(--fs-10); color: var(--muted); margin-left: 1px; }
     &:hover:where(:not(.touch *)) { background: var(--hover); }
     &.on em { color: var(--on-accent); } }
-  .tq { display: flex; border: 1px solid var(--edge); border-radius: var(--r-pill); overflow: hidden; margin-top: var(--sp-4);
-    button { flex: 1; border: none; background: none; font-size: var(--fs-11); padding: 3px 0; color: var(--muted); cursor: pointer;
-      &:not(:last-child) { border-right: 1px solid var(--hair); }
-      &:hover:where(:not(.touch *)) { background: var(--hover); }
-      &.on { font-weight: 600; } } }
   .tx { margin-top: var(--sp-4); }
 }
+/* a segmented pill row: the time pop's quarters, the When pop's free times */
+.tq { display: flex; border: 1px solid var(--edge); border-radius: var(--r-pill); overflow: hidden; margin-top: var(--sp-4);
+  button { flex: 1; border: none; background: none; font-size: var(--fs-11); padding: 3px 0; color: var(--muted); cursor: pointer;
+    &:not(:last-child) { border-right: 1px solid var(--hair); }
+    &:hover:where(:not(.touch *)) { background: var(--hover); }
+    &.on { font-weight: 600; } } }
 /* Duration popover: size ladder + one exact-minutes field */
 .pop.dur { min-width: 220px; padding: var(--sp-8); }
 .pop.dur .lad { display: flex; flex-direction: column; gap: 1px;
@@ -1533,11 +1539,12 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .area-opt { display: inline-flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-8); border-radius: var(--r-pill);
   font-size: var(--fs-12); font-weight: 600; white-space: nowrap;
   border: 1px solid color-mix(in srgb, var(--tc) 30%, transparent);
-  color: color-mix(in srgb, var(--tc) 62%, var(--muted));
-  background: color-mix(in srgb, var(--tc) 10%, transparent);
-  .ico { width: 12px; height: 12px; }
-  &.on { border-color: var(--tc); background: color-mix(in srgb, var(--tc) 22%, transparent);
-    color: color-mix(in srgb, var(--tc) 82%, var(--ink)); }
+  --tw: 10%; --tk: .5;   /* dark: .pri-chip's hued fill (never olive or brown), ink text on it and the glyph in its color, as .pri-chip */
+  color: light-dark(color-mix(in srgb, var(--tc) 62%, var(--muted)), var(--ink));
+  background: light-dark(color-mix(in srgb, var(--tc) var(--tw), transparent), oklch(from var(--tc) calc(l * var(--tk)) calc(c * .6) h));
+  .ico { width: 12px; height: 12px; color: light-dark(currentColor, var(--tc)); }
+  &.on { border-color: var(--tc); --tw: 22%; --tk: .54;
+    color: light-dark(color-mix(in srgb, var(--tc) 82%, var(--ink)), var(--ink)); }
   .ico-default { display: none; } }
 /* The area pickers' rows (composer, block, Move): glyph in its color, name, the check at the right; the multi-select toggles as before. */
 :is(.area-pop, .sel-move-pop) .area-grid.area-cluster { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; padding: 0;
@@ -1566,6 +1573,15 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .lp-sec { padding: var(--sp-6) var(--sp-4) 2px; }
 .lp-row { display: flex; flex-wrap: wrap; gap: 5px; padding: 2px var(--sp-4) var(--sp-2);
   .c .tkk { width: 11px; height: 11px; margin: 0 3px 0 -2px; } }
+/* an unpicked place is its area capsule in the place hue, led by the pin */
+.loc-pop .lp-row .c { max-width: 100%;   /* a long name truncates inside its capsule */
+  > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  &.ghosty:has(.lp-pin) { border: 0; gap: var(--sp-4); padding: 0 calc(var(--sp-6) + 1px) 0 var(--sp-5); font-weight: 400;
+    color: color-mix(in oklab, var(--hue-location) 50%, var(--ink)); background: color-mix(in srgb, var(--hue-location) 13%, transparent);
+    box-shadow: inset 0 0 0 1px var(--hue-location);   /* the edge at 3:1 on both grounds (his 11-09 "lost the border for areas") */
+    &:hover:where(:not(.touch *)) { color: var(--ink); } }
+  &.ghosty:not(:has(.lp-pin)) { border: 0; }   /* + place: plain muted words, warm on hover */
+  .lp-pin { width: 1em; height: 1em; flex-shrink: 0; color: var(--hue-location); } }
 .c.sel { font-weight: 600; }
 .c.selx { background: var(--deadline); color: var(--on-accent); font-weight: 600; }
 .c.x { background: color-mix(in srgb, var(--p1) 12%, transparent); color: var(--p1); }
@@ -1768,7 +1784,10 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .sk-reference .sk > span:first-child { flex-shrink: 0; }
 .sk-reference .sk > span:last-child { text-align: right; }
 @media (max-width: 600px) { .sk-start { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sk-reference { grid-template-columns: 1fr; } }
-.sheet-head { font-family: var(--font-display); font-size: var(--fs-22); font-weight: 600; margin-bottom: var(--sp-10); }
+/* The one dialog head (Bin, delete, every confirm): its ink starts on the pad, as the buttons end on it (+2: the glyphs rise over the cap edge) */
+.sheet-head { font-family: var(--font-display); font-size: var(--fs-22); font-weight: 600; margin: var(--sp-2) 0 var(--sp-10); text-box: trim-start cap alphabetic; }
+.dialog:has(> .sheet-head) { box-shadow: 0 0 0 1px light-dark(var(--edge), color-mix(in srgb, var(--ink) 18%, transparent)), 0 10px 30px light-dark(rgb(0 0 0 / .3), rgb(0 0 0 / .5)); }   /* dark: no shadow shows on the near-black scrim, the ring lifts */
+@media (min-width: 641px) { .sheet-head:has(> .sheet-x) { margin-top: calc(-1 * var(--sp-6)); } }   /* a head row with a close is its 28 px button's height */
 /* Quiet icon button base — no fill, muted; each site keeps its border, size, and hover delta.
    .icon-btn intentionally carries border:1px solid transparent (dialog control system, ui-lint). */
 .sheet-x, .cl-add, .loc-del, .loc-home, .oh-btn, .icon-btn { background: none; color: var(--muted); }
@@ -1820,8 +1839,9 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .trash-chg .trash-restore { height: 24px; font-size: var(--fs-11); }
 .trash-foot { padding-top: var(--sp-10); border-top: 1px solid var(--hair); margin-top: var(--sp-4); }
 @media (max-width: 640px) {   /* phone: a bottom sheet, 44px rows */
-  .trash-sheet { position: fixed; inset: auto 0 0 0; width: auto; min-width: 0; max-width: none; border-radius: var(--r-lg) var(--r-lg) 0 0;
-    padding: var(--sp-16) var(--sp-16) calc(var(--sp-16) + var(--safe-b)); }
+  .dialog:is(.trash-sheet, .filter-editor, .ask-dlg) { position: fixed; inset: auto 0 0 0; width: auto; min-width: 0; max-width: none; border-radius: var(--r-lg) var(--r-lg) 0 0;
+    padding: var(--sp-16) var(--sp-16) calc(var(--sp-16) + var(--safe-b)); touch-action: none;   /* confirm, delete and the filter editor rise as the Bin: buttons at the thumb */
+    &::before { content: ""; } }   /* its grabber and head drag it down (dlgSheetDown); its lists still scroll */
   .trash-list { max-height: 68vh; }
   .trash-row { min-height: 44px; padding: var(--sp-8); }
   .trash-restore { height: 36px; }
@@ -1838,7 +1858,7 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .seg { display: flex; margin-bottom: var(--sp-12); }
 .seg button { flex: 1; padding: var(--sp-4) 0; border: 1px solid transparent; background: none; border-radius: var(--r-6);
   font-size: var(--fs-12); font-weight: 600; color: var(--muted); cursor: pointer; &:hover:where(:not(.touch *)) { color: var(--ink); }
-  &.on { background: var(--panel); color: var(--ink-hi); box-shadow: var(--shadow-sm); } }
+  &.on { background: light-dark(var(--panel), color-mix(in srgb, var(--ink) 14%, var(--panel))); color: var(--ink-hi); box-shadow: var(--shadow-sm); } }   /* the picked segment lifts off its track in dark as in light */
 .seg.sm { border-radius: var(--r-6); button { padding: 0 var(--sp-8); border: none; border-radius: var(--r-4); font-weight: 500; } }   /* a 20px choice inside a form */
 /* destructive secondary (Delete in an editor footer): red text on its own tint */
 .ghost.danger { background: color-mix(in srgb, var(--p1) 12%, transparent); color: var(--p1); }
@@ -1848,7 +1868,7 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 .filter-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
 
 /* Filter editor dialog: name + count header, query textarea, syntax guide. */
-.filter-editor { width: 560px; }
+.filter-editor { position: relative; width: 560px; }   /* the Filter menu pops inside it, under the line's + */
 .fe-head { position: relative; margin-bottom: var(--sp-10); }
 /* name + query are .inp; these are thin modifiers */
 .fe-head .fe-name { font-family: var(--font-display); font-size: var(--fs-17); font-weight: 600; width: 100%; border: none; border-bottom: 1.5px solid var(--edge); border-radius: 0; background: none; padding: var(--sp-6) 74px var(--sp-6) 0; }
@@ -1856,17 +1876,28 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
 /* task count sits inside the name field, right-aligned */
 .fe-count { position: absolute; right: var(--sp-10); top: 50%; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-12); white-space: nowrap; pointer-events: none; }
 .fe-body { display: flex; flex-direction: column; gap: var(--sp-10); margin-bottom: var(--sp-16); }
+/* the query as the list's filter line; a wrap keeps "due" with its token and starts flush with "showing" */
+.ls-sent.fe-line { flex-wrap: wrap; column-gap: var(--sp-4);
+  .ls-frag { display: inline-flex; align-items: center; gap: var(--sp-4); }
+  .ls-frag > :is(.ls-verb, .ls-tok) { margin-left: 0; } }
+.fe-astext { margin: 0 calc(-1 * var(--sp-8)); width: calc(100% + 2 * var(--sp-8)); color: var(--muted); font-size: var(--fs-12);
+  .ico { width: 13px; height: 13px; margin-left: auto; color: var(--faint); transition: rotate .16s var(--ease-out); }
+  &.open .ico { rotate: 90deg; }
+  &:disabled { cursor: default; background: none; } }
+@media (max-width: 640px) { .fe-astext { min-height: 44px; } }
 .fe-hint { margin: 0; color: var(--muted); font-size: var(--fs-11); line-height: 1.9; }
 .fe-tok { display: inline-flex; align-items: center; gap: var(--sp-4); color: var(--ink); white-space: nowrap;   /* a project and an area token, as the list draws them */
   .pring { --p: .5; --pc: var(--faint); width: 12px; height: 12px; } .ico { width: 12px; height: 12px; color: var(--muted); } }
-.fe-hint code { font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--hover); border-radius: var(--r-4); padding: 0 var(--sp-4); color: var(--ink); white-space: nowrap; }
+.fe-hint code { font: var(--fs-11) ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); white-space: nowrap; }   /* the mono face marks the syntax; a --hover tint read 1.27:1 */
 .fe-query { border: 1px solid var(--edge); background: none; border-radius: var(--r-8); padding: var(--sp-8) var(--sp-10);
   min-height: 48px; resize: none; width: 100%; outline: none; color: var(--ink);
   font: var(--fs-13)/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; }
 .fe-query::placeholder { color: var(--muted); }
 /* live preview of matching tasks (reuses taskLine) */
-.fe-preview { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); border-top: 1px solid var(--edge); padding-top: var(--sp-6); }   /* the query above, its tasks below */
-.fe-prev-row { padding: var(--sp-4) var(--sp-8); border-radius: var(--r-6); }
+.fe-preview { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-2); margin-inline: calc(-1 * var(--sp-8) - 1px); padding-top: calc(var(--sp-6) + 1px);   /* the query above, its tasks below */
+  background: linear-gradient(var(--edge) 0 0) calc(var(--sp-8) + 1px) 0 / calc(100% - 2 * var(--sp-8) - 2px) 1px no-repeat; }   /* rows bleed their 8 pad + the check's 1 px: the circle on the "showing" column, the rule stays on it */
+.fe-prev-row { padding: var(--sp-4) calc(var(--sp-8) + 1px) var(--sp-4) var(--sp-8); border-radius: var(--r-6);
+  .proj-at { flex: none; } }   /* desk's rule on touch too: the title truncates first */
 .fe-prev-row:hover:where(:not(.touch *)) { background: var(--hover); }
 .fe-prev-empty { color: var(--muted); font-size: var(--fs-12); padding: var(--sp-4) 0; }
 
@@ -2057,7 +2088,7 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
   background: linear-gradient(var(--edge), var(--edge)) var(--gut) 100% / calc(100% - var(--gut) - var(--sp-10)) 1px no-repeat;
   .sec-pie { width: .85em; height: .85em; margin: 0; }
   .sec-ct { margin: 0 auto 0 0; font-size: var(--fs-12); }
-  .sec-chev { width: .8em; height: .8em; margin: 0; } }
+  .sec-chev { width: .8em; height: .8em; margin: 0 -.1em 0 0; } }   /* -.1em: the glyph's side bearing less the meta text's, so its ink meets the rows' right ink */
 .touch .surface-lists li.sec-row { font-size: calc(var(--fs-17) + 1px); }
 /* space budget: with tokens present the row never wraps; chrome yields (words dropped → title attrs), then
    the shed ladder below. */
@@ -2080,7 +2111,8 @@ button.pop-item.rem-head { cursor: pointer; &:hover:where(:not(.touch *)) { back
   .badge.none { background: none; outline: 1px dashed var(--faint); outline-offset: -1px; }
   .badge:hover:where(:not(.touch *)) { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px color-mix(in srgb, var(--ring, currentColor) 35%, transparent); }   /* the chosen ring, faint */
   .badge.sel { box-shadow: 0 0 0 1.5px var(--panel), 0 0 0 3px var(--ring, currentColor); }
-  .badge.today { --ring: var(--accent); } }
+  .badge.today { --ring: var(--accent); }
+  .badge.today.sel { background: var(--accent); color: var(--on-accent); } }   /* dark too: chosen, the bare word fills as light's */
 .ls-inc { display: flex; gap: var(--sp-6); margin: var(--sp-2) var(--sp-4) var(--sp-6); }
 .ls-save { color: var(--accent); font-weight: 600; }
 
@@ -2143,15 +2175,17 @@ html:not(.touch) .list-done-head { padding-top: var(--sp-4); }
 .loc-del:hover:where(:not(.touch *)) { opacity: 1; color: var(--p1); }
 :is(.loc-del, .oh-btn) .ico { width: 14px; height: 14px; flex: none; display: block; }
 .oh-btn:hover:where(:not(.touch *)) { opacity: 1; color: var(--ink); }
-:where(.touch) .loc-row { gap: 0; padding-block: 0; }   /* no hover on a phone: shown, 44px taps whose hits meet */
+.loc-manager .loc-row > .loc-pin { opacity: 1; margin-left: calc(-1 * var(--sp-4)); &.on { color: var(--hue-location); } }   /* the address pin leads the row, hued once set */
+.touch .loc-manager .loc-row > .loc-pin { margin-left: calc(-1 * (var(--sp-12) + var(--sp-2))); }   /* the 44px tap centers its glyph: pull it back under the add row's + */:where(.touch) .loc-row { gap: 0; padding-block: 0; }   /* no hover on a phone: shown, 44px taps whose hits meet */
 :where(.touch) :is(.loc-del, .loc-home, .oh-btn) { width: 44px; height: 44px; justify-content: center; padding: 0; opacity: .8; }
 :where(.touch) .loc-home.on { opacity: 1; }
 /* A place's open hours: a muted day-group grid under the name; editing tints the row, adds the typed line and reads it back */
 .oh-sum, .oh-read { flex-basis: 100%; display: grid; grid-template-columns: max-content 1fr; column-gap: var(--sp-12); font-size: var(--fs-12); color: var(--muted); line-height: 1.5; padding: 0 0 var(--sp-4); font-variant-numeric: tabular-nums; cursor: pointer; }
 .oh-read { padding: var(--sp-6) var(--sp-8) var(--sp-8); cursor: auto; }
+.oh-sum { padding-left: var(--sp-24); }   /* hours, like the address, start on the name past the leading pin */
 .loc-row.ed { background: var(--hover); }
 .oh-ed { flex-basis: 100%; padding-top: var(--sp-2); }
-.lp-ad { flex-basis: 100%; gap: var(--sp-2); min-width: 0; font-size: var(--fs-12); color: var(--muted); padding: 0 0 var(--sp-4);
+.lp-ad { flex-basis: 100%; gap: var(--sp-2); min-width: 0; font-size: var(--fs-12); color: var(--muted); padding: 0 0 var(--sp-4) var(--sp-24);
   .lp-go { padding: var(--sp-2); .ico { width: 14px; height: 14px; } } }
 .lp-adt { min-width: 0; border: none; background: none; padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   &:hover:where(:not(.touch *)) { color: var(--ink); text-decoration: underline; } }
@@ -2214,7 +2248,7 @@ textarea.inp { resize: vertical; }
 /* ===== Calendar (iOS/macOS-style: full-bleed scroll + overlaid chrome) ===== */
 /* --foot (declared on html) reserves the bottom nav strip (.canvas-dots) plus air, so no hour sits under
    the dots or in the --bg-foot wash. */
-.calendar { --bar: 90px; --head: 32px; --side: 412px; --cl-act-w: 272px; --cl-fade: 26px; --cl-top: calc(var(--bar) + var(--head)); position: relative; height: 100%; overflow: hidden; }   /* fills the Plan surface; paints no tint, so the page's --bg-wash runs unbroken through the days (see .cl-cell) */
+.calendar { --bar: 90px; --head: 32px; --side: 412px; --cl-act-w: 272px; --cl-fade: 26px; --cl-title: var(--fs-34); --cl-title-lift: .12em; --cl-top: calc(var(--bar) + var(--head)); position: relative; height: 100%; overflow: hidden; }   /* fills the Plan surface; paints no tint, so the page's --bg-wash runs unbroken through the days (see .cl-cell) */
 /* The top dissolve lives on this static overlay, not a mask on the scroller: a mask on a scroll container makes
    Blink re-rasterize the whole timeline every frame (504 hour-lines + events, dropped frames). It is the page
    wash painted over the top chrome and feathered at its inner edge; the wash is a fixed radial centered at 50%,
@@ -2226,7 +2260,9 @@ textarea.inp { resize: vertical; }
   -webkit-mask-image: linear-gradient(#000 calc(100% - var(--cl-fade)), transparent);
           mask-image: linear-gradient(#000 calc(100% - var(--cl-fade)), transparent); }
 .cl-bar { position: absolute; inset: 0 0 auto 0; z-index: 20; gap: var(--sp-12); height: var(--bar); padding: 0 var(--sp-16); }
-.cl-period { margin: 0; align-self: flex-end; padding-bottom: 14px; font-family: var(--font-ui); font-size: var(--fs-34); line-height: 1; font-weight: 800; letter-spacing: -.02em; padding-right: var(--cl-act-w); }   /* truncation lives on .cl-period-btn: overflow:hidden here would clip the button's hover surface (it bleeds out on a negative margin). Reserves the actions' width so a long month truncates. Sits ~24px text-to-text above the weekday names (macOS); sans not display (h2 override), year thin via .cl-yr */
+/* One title face wherever the period's name shows: the bar, the zone titles flying into it, the month bands. */
+.cl-period, .cl-mtitle, .cl-mband { font-family: var(--font-display); font-size: var(--cl-title); line-height: 1; font-weight: 700; letter-spacing: -.03em; }   /* the tracking brings Boris's wider set within ~3% of the sans title */
+.cl-period { margin: 0; align-self: flex-end; padding-bottom: calc(14px - var(--cl-title-lift)); padding-right: var(--cl-act-w); }   /* Boris's baseline sits higher in a 1-line box (ascent 750 of 1000 vs the sans 970 of 1220): the lift, measured, keeps it where the sans one stood, on the Today label's */   /* truncation lives on .cl-period-btn: overflow:hidden here would clip the button's hover surface (it bleeds out on a negative margin). Reserves the actions' width so a long month truncates. Sits ~24px text-to-text above the weekday names (macOS); sans not display (h2 override), year thin via .cl-yr */
 .cl-scrolling .cl-period { opacity: 0; }
 /* the title is the date picker in day/week: a hover background is the whole affordance, so the button inherits
    the heading and only gains a surface when pressable */
@@ -2241,7 +2277,7 @@ textarea.inp { resize: vertical; }
 .cl-cd { max-width: 230px; line-height: 1; margin-left: var(--sp-16);   /* clear of the title's hover surface (it bleeds 8px) */
   font-size: calc(var(--fs-11) + var(--prox) * 2px); font-weight: calc(500 + var(--prox) * 200);   /* truncate's … draws in this box's font */
   color: color-mix(in oklch, var(--muted), var(--warm-ink) calc(var(--prox) * 100%)); }
-.cl-cd::before { content: ''; font-size: var(--fs-34); }   /* the title's strut: countdown on the title's baseline */
+.cl-cd::before { content: ''; font-family: var(--font-display); font-size: var(--cl-title); }   /* the title's strut: countdown on the title's baseline */
 .cl-cd + .cl-cd { margin-left: var(--sp-10); }
 .cl-err { --prox: 0; max-width: none; }   /* a failed Outlook calendar read, whole: its code is the clue */
 .cl-cd b { margin-right: 5px; font-family: var(--font-display); font-weight: 700; font-variant-numeric: tabular-nums;
@@ -2253,14 +2289,14 @@ textarea.inp { resize: vertical; }
 .cal.cal-wk .cal-day.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); box-shadow: none; }
 .cal.cal-wk .cal-day.today.sel { --disc: radial-gradient(circle closest-side, var(--today-fill) calc(100% - 7px), transparent calc(100% - 6.5px));
   background: var(--disc), color-mix(in srgb, var(--accent) 22%, transparent); color: var(--today-ink); }   /* the band says picked: today keeps its plain disc */   /* while scrolling, the flying .at-bar overlay title is the heading (instant swap, same slot) */
-.cl-yr { font-weight: 300; }   /* light year beside the bold month (macOS) */
-/* One row of chips on the title's baseline (same 14px bottom padding). The container spans the bar but is
+.cl-yr { color: var(--muted); }   /* Boris has one weight: the year steps back by ink */
+/* One row of chips on the title's baseline (9px bottom padding to the title's 14: the Today and D/W/M labels then sit on the 34px title's baseline within 1 px, as Mac's title row). The container spans the bar but is
    click-through: only the buttons take pointer events, so a long month name stays selectable. Outside .cl-bar
    so the mobile bottom bar works. No < > steppers: scrolling moves through time; clStep() is the programmatic step. */
-.cl-actions { position: absolute; top: 0; right: 16px; z-index: 22; height: var(--bar); align-items: flex-end; padding-bottom: 14px; pointer-events: none; }
+.cl-actions { position: absolute; top: 0; right: 16px; z-index: 22; height: var(--bar); align-items: flex-end; padding-bottom: 9px; pointer-events: none; }
 .cl-actions > * { pointer-events: auto; }
 /* Every control carries a chip. Amber means NOW only: Today gets the amber-tinted chip, the rest stay neutral. */
-.cl-today { height: 30px; padding: 0 var(--sp-10); border-radius: var(--r); background: var(--accent-tint); color: var(--accent); font-size: var(--fs-13); font-weight: 600; cursor: pointer; }
+.cl-today { height: 30px; padding: 0 var(--sp-10); border-radius: var(--r); background: var(--accent-tint); color: light-dark(oklch(from var(--accent) calc(l - .06) c h), var(--accent)); font-size: var(--fs-13); font-weight: 600; cursor: pointer; }   /* light: a step deeper, as --accent on its tint over the wash read 4.3:1 */
 .cl-today:hover:where(:not(.touch *)) { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .cl-add { width: 30px; height: 30px; border-radius: var(--r);
   .ico { width: 20px; height: 20px; } }   /* glyphs match the weight of Today and the switcher */
@@ -2280,11 +2316,11 @@ textarea.inp { resize: vertical; }
   -webkit-mask-image: linear-gradient(to bottom, transparent 34px, #000 50px, #000 calc(100% - 150px), transparent calc(100% - 56px));
   mask-image: linear-gradient(to bottom, transparent 34px, #000 50px, #000 calc(100% - 150px), transparent calc(100% - 56px)); }
 .cl-scrolling .cl-mtitles { opacity: 1; }   /* instant: a transition freezes in background tabs and thrashes under re-renders */
-.cl-mtitle { position: absolute; top: -999px; left: 16px; font-size: var(--fs-34); line-height: 1; font-weight: 800; letter-spacing: -.02em; color: var(--ink); }   /* top is set only by _clPositionZone; the off-screen default keeps a new title from flashing at y=0 */
+.cl-mtitle { position: absolute; top: -999px; left: 16px; color: var(--ink); }   /* top is set only by _clPositionZone; the off-screen default keeps a new title from flashing at y=0 */
 .cl-mtitle.at-bar { color: var(--ink); }
 /* Coupled body band: top=idx*rowH inline, so native scroll glues it to the grid. Visible while scrolling;
    opacity via .cl-scrolling (toggles per session, not per render). */
-.cl-mband { left: 16px; z-index: 4; font-size: var(--fs-34); line-height: 1; font-weight: 800; letter-spacing: -.02em; color: var(--ink); opacity: 0; }
+.cl-mband { left: 16px; z-index: 4; color: var(--ink); opacity: 0; }
 .cl-scrolling .cl-mband { opacity: 1; }
 
 /* MONTH — one continuous, gapless, infinitely-scrolling column of week rows */
@@ -2724,8 +2760,8 @@ textarea.inp { resize: vertical; }
 /* What has already happened recedes */
 .cl-ag-row.past { opacity: .45; }
 /* A past tile dims its box, not its text (faded text fell to 2.4:1), so a task (no box) stays whole; the box stays
-   opaque, so a tile under it never shows through */
-:where(.cl-agenda) .cl-event.past:not(.cl-lift, .task-block) { background: color-mix(in srgb, var(--tint) 45%, var(--bg)); }
+   opaque, so a tile under it never shows through; a mark on the hours too */
+:where(.cl-agenda) :is(.cl-event.past:not(.task-block), .cl-dmark.past):not(.cl-lift) { opacity: 1; background: color-mix(in srgb, var(--tint) 45%, var(--bg)); }
 :where(.cl-agenda) .cl-event.past:not(.cl-lift)::before { opacity: .45; }
 /* The source dims in place while the drag image moves, like a dragged list row (.item.dragging). It sits after
    :active's press scale and the state fades (.cl-block.is-done, .cl-ag-row.past) to win at equal specificity. */
@@ -2910,8 +2946,12 @@ textarea.inp { resize: vertical; }
 /* Block editor extras: weekday repeat toggles */
 .section-label { display: block; margin-bottom: var(--sp-6); }
 .blk-wd { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--edge); background: var(--panel); color: var(--ink); font-size: var(--fs-12); }
-.blk-today-actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: calc(-1 * var(--sp-6)); }   /* the first chip's icon starts on the title's text */
-.blk-today .chip { color: var(--ink); .ico { width: 14px; height: 14px; flex: none; color: var(--muted); } }   /* an action, not an unset option: its word reads, the glyph stays quiet */
+.blk-today-actions { display: flex; align-items: center; gap: var(--sp-6); }   /* the first fill's edge on the title's text. Centered: baseline alignment reads an icon chip's svg foot, 2.4px off */
+/* an action, not an unset option: the dialogs' .ghost (docs/ui/dialogs.md), a fill not a border, at the chip's height; its word reads, the glyph stays quiet */
+.blk-today .chip { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); border-radius: var(--r-8); padding: 0 var(--sp-8) 0 var(--sp-6); gap: var(--sp-2); white-space: nowrap; flex: none;   /* the left pad carries the glyph's bearing */
+  &:not(:has(svg)) { padding: 0 var(--sp-8); }   /* a text-only Undo sits centered */
+  &:is(:hover:where(:not(.touch *)), :active) { background: color-mix(in srgb, var(--ink) 14%, transparent); }   /* the .ghost's hover step; a touch press too */
+  .ico { width: 14px; height: 14px; flex: none; color: var(--muted); } }
 /* the Usable pop: All/¾/½/¼ on .seg, each its minutes under it, then any amount on the range */
 .blk-parts { margin: 0; gap: 1px; button { display: flex; flex-direction: column; align-items: center; width: 48px; flex: none; padding: var(--sp-4) 0; line-height: 1.2;
   b { font-size: var(--fs-13); } em { font-style: normal; font-weight: 400; font-size: var(--fs-11); color: var(--muted); } } }
@@ -2934,7 +2974,7 @@ textarea.inp { resize: vertical; }
 .slider:active::-moz-range-thumb { transform: scale(.9); }
 /* the Repeat pop's sentence under the weekday circles: the task .zone's look, no rail */
 .cl-rep { margin-top: var(--sp-8); width: auto; min-height: 0; padding: var(--sp-4) var(--sp-8); }
-.blk-today-state { color: var(--muted); font-size: var(--fs-12); }
+.blk-today-state { color: var(--muted); font-size: var(--fs-12); margin-right: var(--sp-6); white-space: nowrap; }
 .blk-today-lead { color: var(--muted); font-size: var(--fs-12); }
 .blk-override-note { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); padding: var(--sp-6) var(--sp-10); border-radius: var(--r-4); background: color-mix(in srgb, var(--accent) 8%, transparent); font-size: var(--fs-12); color: var(--muted); }
 
@@ -3007,8 +3047,7 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
   .composer-actions, .composer-btns { gap: var(--sp-8); }
   /* Calendar on mobile: title-only bar (views and actions ride the dot strip: .cd-seg, .cd-act); 90px = CL_BAR */
   .cl-bar { padding: 0 var(--sp-10); gap: var(--sp-8); }
-  .calendar { --cl-act-w: 0px; }
-  .cl-period { font-size: var(--fs-22); }   /* smaller title to fit. padding-bottom/right inherit desktop */
+  .calendar { --cl-act-w: 0px; --cl-title: var(--fs-22); --cl-title-lift: .05em; }   /* smaller title to fit; the lift measured as the desktop's */
   .cl-cd { display: none; }   /* ceiling: hidden on phones (no room beside the title, no phone design), revisit when a phone design exists */
   /* A fixed band (Android NavBarM.tap 44): content-sized, Plan's taller segment would lift every dot. Centered on the
      band right of the gear (Android BottomNav: from edge + gearBox), so Plan's wide strip clears it. */
@@ -3017,7 +3056,7 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
   #notif-stack { left: var(--sp-12); right: var(--sp-12); max-width: none; align-items: stretch;
     bottom: calc(anchor(--sheet top, var(--foot)) + var(--sp-6));   /* on an open composer sheet, never over its controls */
     .kb & { --foot: calc(var(--kb) + var(--dock)); } }   /* and above the composer's dock riding it */
-  .cl-mband, .cl-mtitle { font-size: var(--fs-22); left: 10px; }
+  .cl-mband, .cl-mtitle { left: 10px; }
   .touch .cl-dnum { font-size: var(--fs-13); }
   /* a day's name under the number, in sentence case, wrapping to two lines: beside it a 50px cell holds one letter */
   /* a grid, not a wrapping row: "OCT 1" overflows a 50px cell, and wrapping puts the 1 under OCT */
@@ -3095,7 +3134,8 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
   .chk-list { --chk-e: 3.1px; margin-top: var(--sp-6); }   /* 28px pitch (Apple's minimum control); 2px lower so the task's check keeps a 37px hit above it */
   /* grow the row vertically, but keep the --gut left pad: a `14px` shorthand slides the ghost check off. */
   .add-task-btn:not(.greet) { padding: var(--sp-12) var(--sp-10) var(--sp-12) var(--gut); font-size: var(--fs-15); }
-  :is(.composer-opts, .blk-today) .chip { height: 40px; padding: 0 var(--sp-12); font-size: var(--fs-13); }
+  :is(.composer-opts, .blk-today) .chip { height: 40px; font-size: var(--fs-13); }
+  .composer-opts .chip { padding: 0 var(--sp-12); }   /* a today action keeps its .ghost pads */
   .composer-actions .primary, .composer-actions .ghost { padding: var(--sp-12) var(--sp-16); font-size: var(--fs-15); }
   .composer-actions .del-btn, .composer-actions .overview-btn { padding: var(--sp-10); }
   .composer-card .desc { font-size: var(--fs-15); }
@@ -3225,7 +3265,8 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
   .pop-item .ico { width: 18px; height: 18px; }
   .more { margin-top: var(--sp-6); border-top: 1px solid var(--hair); border-radius: 0; color: var(--muted); } }
 :is(.lsw-top, .sheet-top) { position: relative; flex: none; padding: var(--sp-20) var(--sp-10) var(--sp-8); font-family: var(--font-display); font-size: var(--fs-17); color: var(--ink); touch-action: none;
-  &::before { content: ""; position: absolute; top: var(--sp-6); left: calc(50% - 18px); width: 36px; height: 4px; border-radius: var(--r-4); background: var(--hair); } }   /* the grabber, as the Plan panel's */
+  &::before { content: ""; } }
+:is(.lsw-top, .sheet-top, .dialog.trash-sheet, .dialog.filter-editor, .dialog.ask-dlg)::before { position: absolute; top: var(--sp-6); left: calc(50% - 18px); width: 36px; height: 4px; border-radius: var(--r-4); background: var(--hair); }   /* the grabber, as the Plan panel's; a dialog wears it as a phone sheet */
 /* A phone's menu opened from the page (Filter, Sort, Go to a day, a list's ···) is this sheet, never a float (mobile-design-baseline.md §No floating menus).
    Filter and Sort sit inside the surfaces' track (their containing block and stacking context): the track lifts over
    the page dots while one is open or leaving. */
@@ -3369,7 +3410,7 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
 .touch .list-search.open input { --h: 44px; height: var(--h); margin-block: calc((1lh - var(--h)) / 2); }   /* a field has no ::after: its own box grows, given back in margin */
 .touch .bar-on .topbar-title { padding-block: var(--sp-5); margin-block: calc(-1 * var(--sp-5)); }   /* an ::after would cover the title's h1 */
 /* docked pops' rows at the sheet's 44 */
-.touch .pop.dock .pop-item { min-height: 44px; gap: var(--sp-12); padding-inline: var(--sp-10); font-size: var(--fs-15); :is(.ico, .pring) { width: 18px; height: 18px; }   /* a project's ring with the # beside it */
+.touch .pop.dock .pop-item { min-height: 44px; gap: var(--sp-12); padding-inline: var(--sp-10); font-size: var(--fs-15); :is(.ico, .pring):not(.proj-at *) { width: 18px; height: 18px; }   /* a project's ring with the # beside it; a row's parent keeps its name's size */
   &.sub { padding-left: calc(var(--sp-16) + var(--sp-24)); } }   /* a disclosed choice's icon under its parent's label: 10 in + the 18 icon + its 12 gap */
 .touch .pop.dock :is(.pri-chip, .area-opt, .area-ghost) { min-height: 36px; padding-inline: var(--sp-12); font-size: var(--fs-15); }
 .touch .pop.dock .area-ghost input { font-size: var(--fs-15); min-width: 90px; }
@@ -3410,6 +3451,14 @@ body:is(.list-drag, .calendar-lift) :is(.canvas-dots, .notif) { pointer-events: 
 .touch .entry.chk .entry-del::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: 30px; translate: -50% -50%; }
 /* the event editor and Social's Sign in */
 .touch .event-editor .composer-opts.composer-opts .chip { height: 44px; }
+/* the editors' property row: the first glyph on the title's text (a touch chip's 12 pad); a wrapped row puts the time alone on top */
+.touch :is(.block-editor, .event-editor) .composer-opts.composer-opts.composer-opts { margin-left: calc(-1 * var(--sp-12));
+  > .field:has(> :is(.chip-when, .chip-due)) { flex-basis: 100%; }
+  /* the palette joins the tablet's last line, at its end (unset fields sit at -100 - index; alone on its own line it reads as a bug: ui.js _ladder) */
+  @media (min-width: 641px) { &:is(.event-editor *) > .field:has(> .chip-color) { order: -200; } }
+  /* the phone row wraps in the desk order (set first), never scrolls a glyph off behind a fade */
+  @media (max-width: 640px) { flex-wrap: wrap; overflow: visible; mask-image: none; padding-right: 0;
+    > .field.field { order: 0; } > .field.field:has(> .chip.set) { order: -1; } } }
 .touch .event-editor .primary.primary { width: 44px; height: 44px; }
 .touch .blk-wd { width: 36px; height: 36px; font-size: var(--fs-13); }
 .touch :has(> .blk-wd) { gap: var(--sp-8); }

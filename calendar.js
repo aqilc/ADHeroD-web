@@ -175,6 +175,27 @@ export function blocksInRange(blocks, fromIso, toIso, blockDays = [], now = null
   return out.sort((a, b) => a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
 }
 
+// Free times (find a time): the first start of each gap long enough for `minutes`, 08:00-22:00, over `days`
+// days from `now`; same-day picks start 15 minutes after now on the quarter hour, a long gap every 3 h; up to three.
+// An upcoming deadline bounds them, a passed one doesn't; a repeating task gets none. busy: [{ day, from, to }] in
+// minutes of the day. core's freeSlots (Sync.kt) is its twin: FreeSlotsTest and calendar.test.ts share their cases.
+export function freeSlots(now, busy, minutes, deadline = '', repeats = false, days = 3) {
+  if (repeats) return [];
+  const y = now.getFullYear(), mo = now.getMonth(), d0 = now.getDate(), nowMin = now.getHours() * 60 + now.getMinutes();
+  const dayOf = i => localStamp(new Date(y, mo, d0 + i)).slice(0, 10);
+  const dlDays = deadline && Math.round((new Date(deadline.slice(0, 10) + 'T00:00') - new Date(y, mo, d0)) / 864e5);
+  const dl = deadline ? dlDays * 1440 + (deadline.length > 10 ? Number(deadline.slice(11, 13)) * 60 + Number(deadline.slice(14, 16)) : 1440) : 0;
+  const end = deadline && dl > nowMin + now.getSeconds() / 60 ? dl : Infinity, starts = [];
+  for (let i = 0; i < days; i++) {
+    const base = i * 1440, day = dayOf(i);
+    let at = base + (i ? 480 : Math.max(480, Math.ceil((nowMin + 15) / 15) * 15));
+    const fit = to => { for (let t = at; Math.min(to, end) - t >= minutes; t += 180) starts.push(t); };
+    for (const b of busy.filter(b => b.day === day).sort((a, b) => a.from - b.from)) { fit(base + b.from); at = Math.max(at, base + b.to); }
+    fit(base + 1320);
+  }
+  return starts.slice(0, 3).map(t => localStamp(new Date(y, mo, d0, 0, t)));
+}
+
 // ---- Sizes (folded from size.js) ----
 // Size buckets are the scheduling decision; est_minutes stays the precise value (spec §When popover settled)
 export const SIZES = { tiny: [1, 8, 5], short: [9, 15, 15], session: [16, 60, 45], multi: [61, Infinity, 150] };

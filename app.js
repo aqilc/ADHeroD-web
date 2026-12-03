@@ -39,8 +39,8 @@ import { inNotes, openBlockers } from './predicates.js';
 import { anchorsFor, suggestionsFor, isRepeating, isPassed, nextAt, leadIcon, sevOf, userReminders, offsetLabel, fireAt } from './reminders.js';
 const REM_LIST = new Intl.ListFormat('en');   // "9am and 6pm"
 import { parseDateText, parseRecurrence, isoDate, localStamp, nextTimeAt, addMonths, quickDate, dueBadge, dueQuick, windowBadge, deadlineLeft, matchTrailingToken, classifyToken, foldIntoDate, tokenizeAll, parseImportanceWords, recurrenceLabel, monthOn, ordinal, impRank, IMPORTANCE, WEEKDAYS, DAY_PARTS, partOf } from './nlp.js';
-import { markTitle, makeFuzzy, fuzzyRank, tokenize, KEYS, qfQuery, queryStates, bodyText } from './search.js';
-import { calendarItems, tasksFirst, onCalendar, placeable, blocksInRange, occurrencesInRange, loggedOf, plannedOf, unended, goingOn, timeOf, minutesBetween, addMinutes, sizeFromMinutes, minutesForSize, emberOdds, gcalAsEvents, WEEK, parseHours, parseRange, normHours, hoursGroups, hoursText } from './calendar.js';
+import { markTitle, makeFuzzy, fuzzyRank, tokenize, KEYS, qfQuery, qfParse, queryStates, bodyText } from './search.js';
+import { calendarItems, tasksFirst, onCalendar, placeable, blocksInRange, occurrencesInRange, loggedOf, plannedOf, unended, goingOn, timeOf, minutesBetween, addMinutes, freeSlots, sizeFromMinutes, minutesForSize, emberOdds, gcalAsEvents, WEEK, parseHours, parseRange, normHours, hoursGroups, hoursText } from './calendar.js';
 import { ruleFromRRULE, parseICS, parsePayload, looksLikePayload, icsReplaces, importPrompt, PROMPT_EXAMPLE, BACKUP_KINDS, isBackup, restorePlan } from './import.js';
 import { motion, EASE_OUT } from './motion.js';
 motion.install();   // registry listeners must be armed before Alpine renders anything that moves
@@ -461,7 +461,7 @@ const OVERLAYS = [
   [c => c.guideOpen, c => c.guideOpen = false, 1],
   [c => c.importPreview, c => c.importPreview = null, 1],   // above the rest: it is the frontmost thing when open
   [c => c.delAsk, c => c.delAsk = null, 1], [c => c.locMgr && c.hoursEd, c => c.hoursEd = null], [c => c.locMgr && c.addrEd, c => c.addrEd = null], [c => c.locMgr, c => c.locMgr = false, 1],   // Esc on a place's hours drops that edit first
-  [c => c.filterEdit, c => c.filterEdit = null, 1],
+  [c => c.filterEdit && c.listMenu, c => c.listMenu = null], [c => c.filterEdit, c => c.filterEdit = null, 1],   // the editor's Filter menu shuts before it
   [c => c.pop && (c.eventEdit || c.blockEdit), c => c.pop = null],   // an editor's chip pop closes before its editor
   [c => c.eventEdit && !c.eventEdit.draft, c => c.eventEdit = null, 'editor'], [c => c.blockEdit && !c.blockEdit.draft, c => c.blockEdit = null, 'editor'],   // Esc drops the edit, the backdrop saves it
   [c => c.clDraft(), c => c.eventEdit = c.blockEdit = null],   // a new block/event drawn on the grid: no backdrop, the grid stays live
@@ -834,6 +834,7 @@ document.addEventListener('alpine:init', () => {
     subGhost: '',
     entryKind: '',   // the phone kind menu's pick on a draft with no rows yet ('' = steps lead)
     chkGhost: '',
+    calStep: false,   // the When pop's First step row, judged at open: the task is passed or due today with no steps
     focusId: null,      // keyboard-focused list row (j/k/↑↓); Enter/e opens it, x completes it
     sel: [],            // multi-select: ids of selected task rows (drives the edit bar; the row .selected class is painted imperatively, never a per-row reactive :class — list-perf)
     selAnchor: null,    // range anchor for Shift-click / Shift+↑↓
@@ -1037,18 +1038,21 @@ document.addEventListener('alpine:init', () => {
           const now = Date.now(), late = now - 10 * 60e3, nowAt = localStamp(new Date());
           const rung = new Map(JSON.parse(localStorage.getItem('adherod.rung') || '[]').map(r => Array.isArray(r) ? r : [r, now]));   // id -> until; a bare id is an older build's
           const due = [];
+          // a rung Alarm sounds a minute from its ring (`#rang`; longer read as ringing forever), at most until `by`: then a hush with its tag keeps the card, silent
+          const quiet = (item, until, by = Infinity) => due.push({ ...item, id: item.id + '#quiet', at: Math.min((rung.get(item.id + '#rang') ?? item.at) + 60e3, by), until, sev: 'hush' });
           for (const e of outlook.filter(e => e.remind != null)) {
             const start = +new Date(e.start), must = this.pcMustSet[e.id.split('#')[0]] ?? e.high, more = must ? ['', 'must:' + e.id] : [];   // the tag its hush replaces
             const item = { id: e.id, at: start - e.remind * 60e3, until: must ? start : +new Date(e.end), sev: must ? 'alarm' : 'ping', title: e.title,
               body: [e.allDay ? 'All day' : this.fmtTime(e.start.slice(11, 16)), e.location].filter(Boolean).join(', '), join: e.join || '', more, outlook: true };   // an older exe has no join
             due.push(item);
-            if (must) due.push({ ...item, id: e.id + '#start', at: start, until: +new Date(e.end), sev: rung.has(e.id) ? 'hush' : 'ping' });
+            if (must && rung.has(e.id)) quiet(item, +new Date(e.end), start);
+            else if (must) due.push({ ...item, id: e.id + '#start', at: start, until: +new Date(e.end), sev: 'ping' });   // first read after its start, a Ping
           }
-          const ours = item => {   // an Alarm goes quiet 15 minutes after it rang: a hush with its tag keeps the card, silent
+          const ours = item => {
             if (item.sev !== 'alarm') return due.push(item);
             item.more = ['', item.id];
             due.push(item);
-            if (rung.has(item.id)) due.push({ ...item, id: item.id + '#quiet', at: item.at + 15 * 60e3, until: item.at + 864e5, sev: 'hush' });
+            if (rung.has(item.id)) quiet(item, item.at + 864e5);
           };
           for (const r of this.reminders) {
             const task = r.kind === 'user' && !r.paused && this.byId.get(r.ref_id), when = task && (isRepeating(r) ? nextAt(r, late) : fireAt(r, task, nowAt));
@@ -1071,8 +1075,10 @@ document.addEventListener('alpine:init', () => {
             const e = events.get(o.id), start = +new Date(o.start), end = +new Date(o.end), id = o.id + '@' + o.start, link = e.ticket?.match(/https?:\/\/\S+/)?.[0] ?? '';
             const body = [this.fmtTime(o.start.slice(11, 16)), e.location?.mode === 'only' && this.locName(e.location.ids[0]), !link && e.ticket?.trim()].filter(Boolean).join(', ');
             const must = o.importance === 'must', more = [link && 'Open ticket', must ? 'must:' + id : ''];
-            due.push({ id, at: start - 15 * 60e3, until: must ? start : end, sev: must ? 'alarm' : 'ping', title: o.title, body, join: link, more });
-            if (must) due.push({ id: id + '#start', at: start, until: end, sev: rung.has(id) ? 'hush' : 'ping', title: o.title, body, join: link, more });   // silently replaces its Alarm; first rung after its start, a Ping
+            const item = { id, at: start - 15 * 60e3, until: must ? start : end, sev: must ? 'alarm' : 'ping', title: o.title, body, join: link, more };
+            due.push(item);
+            if (must && rung.has(id)) quiet(item, end, start);
+            else if (must) due.push({ id: id + '#start', at: start, until: end, sev: 'ping', title: o.title, body, join: link, more });   // first read after its start, a Ping
             if (o.importance === 'focus') focus.push([start, end]);
           }
           for (const item of due) {
@@ -1085,6 +1091,8 @@ document.addEventListener('alpine:init', () => {
             if (item.at > now) next = Math.min(next, item.at);
             else {
               rung.set(item.id, item.until);
+              if (item.sev === 'alarm') rung.set(item.id + '#rang', now);   // its `quiet` starts here; pruned a day on, like the rest
+              if (item.sev === 'alarm') next = Math.min(next, now + 60e3);
               if (item.sev === 'ping') pinged.unshift(item.title);
               // Windows refused it (notifications off for the app, a policy): not rung, so the next read rings it again, and the app says so.
               // shown: true, or why not (an older exe: false)
@@ -2256,7 +2264,7 @@ document.addEventListener('alpine:init', () => {
       if (this.qfImp.length && !this.qfImp.includes(t.importance || 'none')) return false;   // unset importance reads as 'none'
       if (this.qfAreas.length && !(t.area_ids || []).some(id => this.qfAreas.includes(id))) return false;
       if (this.qfDue) {
-        const d = this.whenOf(t).slice(0, 10);
+        const d = this._listDay(t);
         if (this.qfDue === 'has' && !d) return false;
         if (this.qfDue === 'none' && d) return false;
         if (this.qfDue === 'today' && d !== _qfToday) return false;
@@ -2285,25 +2293,48 @@ document.addEventListener('alpine:init', () => {
     setGroup(key) { this.groupBy = key; this.secShut = []; this._saveView(); },
     groupWord() { return ({ project: 'projects', area: 'areas', due: 'dates', importance: 'importance', place: 'places' })[this.groupBy] || ''; },
     toggleSec(k) { this._toggleIn(this.secShut, k); this._saveView(); },   // no _rowV: visibleRows keys on secShut, nothing else reads it
-    toggleQfImp(v) { this._toggleIn(this.qfImp, v); this.qfImp.sort((a, b) => impRank(a) - impRank(b)); this._saveView(); },   // importance order: the sentence and its saved query read it as is
-    toggleQfArea(id) { this._toggleIn(this.qfAreas, id); if (!this.qfAreas.length) _qfGone = []; this._saveView(); },   // an emptied facet forgets deleted areas, like its ×
-    setQfDue(v) { this.qfDue = this.qfDue === v ? null : v; this._saveView(); },
-    toggleQfOpen() { this.qfOpen = !this.qfOpen; this._saveView(); },
-    toggleQfArchived() { this.qfArchived = !this.qfArchived; this._saveView(); },
-    lastLens(on) { return on && this.qfOpen + this.showCompleted + this.qfArchived === 1; },   // the one lit lens can't go dark: a list showing nothing
+    // The Filter menu and its tokens edit the open filter's query while the editor is up (the list is inert behind it), else the list.
+    qfS() { return this.filterEdit && this.feFacets() || this; },
+    feFacets() {   // the open filter's query as the list's facets, or null when the menu can't say it (its field does)
+      const f = qfParse(this.filterEdit?.query || ''), ids = f?.areas.map(n => this.areas.find(a => a.name.toLowerCase() === n.toLowerCase())?.id);
+      if (!f || ids.includes(undefined) || f.imp.some(v => !IMPORTANCE.includes(v))) return null;
+      return { qfImp: f.imp, qfAreas: ids, qfDue: f.due, qfOpen: f.open, showCompleted: f.done, qfArchived: f.archived };
+    },
+    feText() { return this.filterEdit?.text !== false || !this.feFacets(); },   // Edit as text starts open; a query the menu can't say keeps it open
+    // The Filter menu (and its phone scrim) pops from the editor's line while the editor is up, from the list's otherwise.
+    // Every way out of the editor shuts the menu with it: Esc (OVERLAYS), a click in the editor or on its backdrop (outside).
+    qfHost(el) {
+      const scrim = el._scrim ||= el.previousElementSibling;
+      el._home ||= el.nextElementSibling;
+      const host = this.filterEdit ? document.querySelector('.filter-editor') : el._home.parentElement;
+      if (el.parentElement !== host) this.filterEdit ? host.append(scrim, el) : host.insertBefore(scrim, el._home).after(el);
+      const at = this.filterEdit && !this.phoneDock() && host.querySelector('.fe-line :is(.ls-more, .ls-subj)')?.getBoundingClientRect(), box = host.getBoundingClientRect();
+      Object.assign(el.style, at ? { top: at.bottom - box.top + 5 + 'px', left: at.left - box.left + 'px' } : { top: '', left: '' });
+    },
+    _qfSave(s) {   // the list keeps its view; the editor's facets write back as its query
+      if (s === this) return this._saveView();
+      this.filterEdit.query = qfQuery({ imp: s.qfImp, areas: s.qfAreas.map(id => this.areaById(id)?.name || ''), due: s.qfDue, open: s.qfOpen, done: s.showCompleted, archived: s.qfArchived });
+    },
+    toggleQfImp(v) { const s = this.qfS(); this._toggleIn(s.qfImp, v); s.qfImp.sort((a, b) => impRank(a) - impRank(b)); this._qfSave(s); },   // importance order: the sentence and its saved query read it as is
+    toggleQfArea(id) { const s = this.qfS(); this._toggleIn(s.qfAreas, id); if (s === this && !s.qfAreas.length) _qfGone = []; this._qfSave(s); },   // an emptied facet forgets deleted areas, like its ×
+    setQfDue(v) { const s = this.qfS(); s.qfDue = s.qfDue === v ? null : v; this._qfSave(s); },
+    toggleQfOpen() { const s = this.qfS(); s.qfOpen = !s.qfOpen; this._qfSave(s); },
+    toggleQfDone() { const s = this.qfS(); if (s === this) return this.toggleShowCompleted(); s.showCompleted = !s.showCompleted; this._qfSave(s); },
+    toggleQfArchived() { const s = this.qfS(); s.qfArchived = !s.qfArchived; this._qfSave(s); },
+    lastLens(on) { const s = this.qfS(); return on && s.qfOpen + s.showCompleted + s.qfArchived === 1; },   // the one lit lens can't go dark: a list showing nothing
     clearQf() { this.qfImp = []; this.qfAreas = []; _qfGone = []; this.qfDue = null; this.qfOpen = true; this.qfArchived = false; this._saveView(); },
     // The sentence is one shape per facet: [connective] then a token that opens the menu and clears itself, so this table
     // is the grammar: array order is reading order, a new facet one entry. A facet without `verb` renders no connective
     // (importance leads the line); due keeps one even when empty ('' for overdue): the span is a flex item the spacing counts on.
-    qfFragments() {
-      const f = [], due = QF_DUE[this.qfDue];
-      if (!this.qfOpen) f.push({ k: 'state', aria: 'showing', col: 'var(--muted)', icos: [this.showCompleted && 'i-check', this.qfArchived && 'i-archive'].filter(Boolean), label: [this.showCompleted && 'Done', this.qfArchived && 'Archived'].filter(Boolean).join(', ') });   // open off narrows the list, so it says so; done/archived beside open stay unsaid lenses
-      if (this.qfImp.length) f.push({ k: 'imp', aria: 'importance', cls: 'ls-tok-pri', flag: true, col: this.pc(this.qfImp[0]), label: this.qfImp.map(v => this.impName(v)).join(', ') });   // e.g. Must, Focus; the most important colors it
-      if (this.qfAreas.length) {
-        const area = this.areaById(this.qfAreas[0]), more = this.qfAreas.length - 1;
+    qfFragments(s = this) {
+      const f = [], due = QF_DUE[s.qfDue];
+      if (!s.qfOpen) f.push({ k: 'state', aria: 'showing', col: 'var(--muted)', icos: [s.showCompleted && 'i-check', s.qfArchived && 'i-archive'].filter(Boolean), label: [s.showCompleted && 'Done', s.qfArchived && 'Archived'].filter(Boolean).join(', ') });   // open off narrows the list, so it says so; done/archived beside open stay unsaid lenses
+      if (s.qfImp.length) f.push({ k: 'imp', aria: 'importance', cls: 'ls-tok-pri', flag: true, col: this.pc(s.qfImp[0]), label: s.qfImp.map(v => this.impName(v)).join(', ') });   // e.g. Must, Focus; the most important colors it
+      if (s.qfAreas.length) {
+        const area = this.areaById(s.qfAreas[0]), more = s.qfAreas.length - 1;
         f.push({ k: 'area', aria: 'area', verb: 'in', dot: true, col: area?.color || this.areaDefault, label: (area?.name || '?') + (more ? ` +${more}` : '') });
       }
-      if (this.qfDue) f.push({ k: 'due', aria: 'due', verb: due?.verb ?? '', col: due?.col, label: due?.label });
+      if (s.qfDue) f.push({ k: 'due', aria: 'due', verb: due?.verb ?? '', col: due?.col, label: due?.label });
       return f;
     },
     // The filter line's shed ladder (task-list.md §Filter line shed order). Where the line can't wrap, the search field yields
@@ -2319,8 +2350,12 @@ document.addEventListener('alpine:init', () => {
       lc.classList.remove('shed-1', 'shed-2', 'shed-3', 'shed-4', 'shed-5');
       for (let i = 1; i <= 5 && over(); i++) lc.classList.add('shed-' + i);
     },
-    clearQfFacet(k) { if (k === 'imp') this.qfImp = []; else if (k === 'area') { this.qfAreas = []; _qfGone = []; } else if (k === 'state') this.qfOpen = true; else this.qfDue = null; this._saveView(); },
-    qfFacets() { return !this.qfOpen + !!this.qfImp.length + !!this.qfAreas.length + !!this.qfDue; },   // qfFragments().length without building them: 8 bindings read it
+    clearQfFacet(k) {
+      const s = this.qfS();
+      if (k === 'imp') s.qfImp = []; else if (k === 'area') { s.qfAreas = []; if (s === this) _qfGone = []; } else if (k === 'state') s.qfOpen = true; else s.qfDue = null;
+      this._qfSave(s);
+    },
+    qfFacets(s = this) { return !s.qfOpen + !!s.qfImp.length + !!s.qfAreas.length + !!s.qfDue; },   // qfFragments().length without building them: 8 bindings read it
     sortWord() { return ({ manual: 'hand', due: 'due date', importance: 'importance', deadline: 'deadline', alpha: this.sortDir === 'desc' ? 'z-a' : 'a-z', created: 'date added' })[this.sortBy]; },   // follows the "· sorted by" verb
     // Escalate the ad-hoc sentence into a saved filter; pre-populates the AQL textarea from the live filter state.
     lsSaveFilter() {
@@ -2559,7 +2594,7 @@ document.addEventListener('alpine:init', () => {
         return { k: v, label: this.impName(v), rank: impRank(v) }; }
       if (by === 'place') { const id = (t.location?.ids || [])[0], l = id && byIdIn(this.locations).get(id);
         return l ? { k: l.id, label: l.name, rank: l.position ?? 0 } : { k: '_none', label: 'Anywhere', rank: LAST }; }
-      const d = this.whenOf(t).slice(0, 10);                                      // due
+      const d = this._listDay(t);                                                 // due
       if (!d) return { k: '_none', label: 'No date', rank: LAST };
       return d < _qfToday ? { k: 'over', label: 'Overdue', rank: 0 } : d === _qfToday ? { k: 'today', label: 'Today', rank: 1 }
         : d === _qfTmr ? { k: 'tmr', label: 'Tomorrow', rank: 2 } : d <= _qfWk ? { k: 'week', label: 'This week', rank: 3 }
@@ -4076,7 +4111,7 @@ document.addEventListener('alpine:init', () => {
         areas: this.areaObjs(t.area_ids).map(l => ({ name: l.name, icon: l.icon, color: l.color || this.areaDefault })),
         projName: parent ? parent.content : '',
         isDefaultProj: !!t.parent_id && t.parent_id === this._defId,
-        projColor: parent?.color, projPie: bare && parent && t.parent_id !== this._defId ? this._projPie(parent.id) : 0,
+        projColor: parent?.color, projPie: parent && t.parent_id !== this._defId ? this._projPie(parent.id) : 0,
         note: inNotes(t),
         rels: [], chk: [],
       }, { minimal: true, bare });
@@ -5203,6 +5238,8 @@ document.addEventListener('alpine:init', () => {
       this.dreg = reg;   // calDayClass paints both registers: a deadline still shows as its red day
       this.endPicking = false; this.tpop = false; this.pzpop = null; this.pausePicking = false; this.repNum = null; this._typedN = 1; this._typedFrom = '';
       this.draft.dateText = '';   // both pops share the field: what was typed in one never lands in the other
+      const today = isoDate(new Date());
+      this.calStep = reg === 'on' && !this.draft.checklist?.length && [this.draft.on, this.draft.deadline_at].some(d => d && d.slice(0, 10) <= today);
       this._calTo((reg === 'by' && (this.draft.deadline_at || this.draft.available_from)) || this.draft.on || this.draft.deadline_at || isoDate(new Date()));
       this.$nextTick(() => this.pop === name && !this.popDock && !document.activeElement?.closest('.pop.cal') && this.$refs.calType?.focus());   // docked, it stands in for the keyboard: a tap on the field brings it. A Tab already in the pop keeps its place
     },
@@ -5617,6 +5654,22 @@ document.addEventListener('alpine:init', () => {
       if (s) return [this._inBar() ? 'i-cal-fill' : 'i-' + s.icon + '-fill', `var(--q-${s.key})`];   // the jot bar's chip is a filled calendar in the day's color
       return on || d.recurrence ? ['i-cal-fill', 'var(--muted)'] : ['i-cal', 'var(--muted)'];
     },
+    // Find a time: free starts on the plan for this task, Do on only, as Android's WhenPop. Busy: timed events
+    // (a declined one is free), placed tasks and timed blocks, the task itself left out; it takes its size, else an hour.
+    calSlots() {
+      if (this.dreg !== 'on' || this.pop !== 'due') return [];
+      const now = new Date(), self = this.editing, own = self && this.byId.get(self), today = isoDate(now);
+      const days = [0, 1, 2].map(i => isoDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + i))), byDay = this._clGroup(days[0], days[2]);
+      const busy = days.flatMap(day => [
+        ...(byDay[day] || []).filter(it => (it.kind === 'event' || it.kind === 'task-block') && !it.allDay && it.id !== self && it.going !== false)
+          .map(it => ({ day, from: it.start.slice(0, 10) < day ? 0 : this._clMin(it.start), to: it.end.slice(0, 10) > day ? 1440 : this._clMin(it.end) })),
+        ...this._dayBlocks(day).filter(b => !b.allDay).map(b => ({ day, from: b._sm, to: b._pem }))]);
+      const minutes = this.draft.durMin || own && this.effDurMin(own, Map.groupBy(this.tasks, t => t.parent_id), new Map()) || 60;
+      return freeSlots(now, busy, minutes, this.draft.deadline_at || '', !!this.draft.recurrence)
+        .map(at => ({ at, label: (at.slice(0, 10) === today ? 'Today' : WEEKDAYS[new Date(at).getDay()]) + ' ' + this.fmtTime(at.slice(11)) }));
+    },
+    calSlotApply(at) { this._setOn(at.slice(0, 10)); this.draft.dueTime = at.slice(11); this.draft.part = ''; this.pop = null; },
+    sugStep(el, by) { const rows = [...el.closest('.cal-quick').querySelectorAll('.sug, .slot')]; rows[rows.indexOf(el) + by]?.focus(); },   // ↑/↓ across the quick rows and the free times, one Tab stop
     calSugApply(iso) {
       if (this.dreg === 'on') this._setOn(iso);
       else this.setDeadlineDay(iso);
@@ -9000,6 +9053,10 @@ document.addEventListener('alpine:init', () => {
     // Focus moves in once Alpine shows it (closing hands it back: _modalFrom); a stray Enter must never destroy data.
     // $refs read now: Alpine resolves it from the calling element, and a menu item asking is gone by the microtask
     askConfirm(opts) { this.confirm = opts; const refs = this.$refs; queueMicrotask(() => refs[opts.danger ? 'confirmNo' : 'confirmYes'].focus()); },
+    confirmHead() {   // the one dialog head: the ask (its sentence ending "?", else the first) is the title, the rest its muted line
+      const s = (this.confirm?.message || '').split(/(?<=[.?!:])\s+/), i = Math.max(0, s.findIndex(x => x.endsWith('?')));
+      return [s[i], s.filter((_, j) => j !== i).join(' ')];
+    },
     async confirmYes(k = 'onConfirm') { const c = this.confirm; this.confirm = null; if (c?.[k]) await c[k](); },   // 'onAlt' = the optional left secondary
     confirmNo() { const c = this.confirm; this.confirm = null; if (c?.onCancel) c.onCancel(); },
     onPaste(e) {
@@ -10538,8 +10595,10 @@ document.addEventListener('alpine:init', () => {
       // cascade, the week's rule at day width: a later tile steps right over the earlier one and runs to the edge, the
       // earlier keeps its title line; two starting within a line of each other sit side by side
       const ng = r => r.it.going === false, len = r => ng(r) ? ngLen.get(r) : Math.max(r.mins, 24 / k);   // a short tile still draws 24px
-      // a Not going tile under the floor of a tile above it (that one's 24px runs past its end) draws below it, never across it
-      const drawn = new Map(timed.filter(r => r.mins && ng(r)).map(r => [r, Math.max(r.min, ...timed.filter(o => o.mins && !ng(o) && o.min <= r.min && o.min + len(o) > r.min).map(o => o.min + len(o)))]));
+      // a Not going tile under the floor of a tile above it (that one's 24px runs past its end) or under a mark (24px on its
+      // minute) draws below it, never across it
+      const span = o => o.mins ? [o.min, o.min + len(o)] : [o.min - 12 / k, o.min + 12 / k];
+      const drawn = new Map(timed.filter(r => r.mins && ng(r)).map(r => [r, Math.max(r.min, ...timed.filter(o => !ng(o)).map(span).filter(([a, b]) => a <= r.min && b > r.min).map(s => s[1]))]));
       const st = r => drawn.get(r) ?? r.min, hit = (a, b) => st(a.r) < st(b.r) + len(b.r) && st(a.r) + len(a.r) > st(b.r);
       // a tile starting within 1px of a Not going line's end clips the line, never halves its own width (a phone Day's hour runs under 32px)
       const ngLen = new Map(timed.filter(r => r.mins && ng(r)).map(r => { const gap = Math.min(...timed.filter(o => o.mins && !ng(o) && o.min > st(r)).map(o => o.min - st(r)));
@@ -11368,14 +11427,22 @@ document.addEventListener('alpine:init', () => {
     // ceiling: the open "N more" list renders every undated task; window it past ~500
     clUnscheduled() {
       const pm = this._placedMap(), need = [], rest = [];
-      const all = this.tasks.filter(t => this._openLeaf(t, true) && !this.whenOf(t, pm)).sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+      const now = { today: this._nowDay }, all = this.tasks.filter(t => this._openLeaf(t, true) && !this.whenOf(t, pm) && !this._overdue(t, now, pm))
+        .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
       for (const t of all) (t.deadline_at || t.importance === 'must' || t.importance === 'focus' ? need : rest).push(t);
       need.sort((a, b) => !a.deadline_at - !b.deadline_at || (a.deadline_at || '').localeCompare(b.deadline_at || '') || (a.importance !== 'must') - (b.importance !== 'must'));
       return [need, rest];
     },
     // A timed task slips once its block ends, not while it runs; a paused repeat owes nothing
+    // a task's day in the lists: its when, else a deadline already passed (Reschedule's `_overdue` counts it too)
+    _listDay(t) {
+      const w = this.whenOf(t).slice(0, 10), dl = (t.deadline_at || '').slice(0, 10);
+      return w || (!t.recurrence && dl && dl < _qfToday ? dl : '');
+    },
     _overdue(t, b, pm) {
-      const w = this.whenOf(t, pm); if (!w || t.recurrence && !recActive(t.recurrence)) return false;
+      const w = this.whenOf(t, pm);
+      if (!w) return !t.recurrence && !!t.deadline_at && t.deadline_at.slice(0, 10) < b.today;   // an unplaced task slips once its deadline day passes
+      if (t.recurrence && !recActive(t.recurrence)) return false;
       return timeOf(w) ? addMinutes(w, t.est_minutes ?? 60) <= b.at : w.slice(0, 10) < b.today;
     },
     // local wall-clock, never UTC
@@ -11383,7 +11450,7 @@ document.addEventListener('alpine:init', () => {
       void this._nowTickV;   // refresh as the clock passes each task's time
       const at = localStamp(new Date()), b = { today: at.slice(0, 10), at }, pm = this._placedMap();
       return this.tasks.filter(t => this._openLeaf(t, true) && this._overdue(t, b, pm))
-        .sort((x, y) => this.whenOf(x, pm).localeCompare(this.whenOf(y, pm)));   // the moment it slipped past
+        .sort((x, y) => (this.whenOf(x, pm) || x.deadline_at).localeCompare(this.whenOf(y, pm) || y.deadline_at));   // the moment it slipped past
     },
     // A phone sheet follows the finger; past its top it rubber-bands up to `over` px, and on release
     // done(dy, v, base) settles it, v in px/ms over the last move.
@@ -11402,6 +11469,13 @@ document.addEventListener('alpine:init', () => {
       const drag = _sheetDrag; if (!drag || e.pointerId !== drag.id) return;
       _sheetDrag = null; drag.side.style.transition = drag.side.style.transform = '';   // the class transition runs on from where the finger left it
       if (e.type === 'pointerup') drag.done(e.clientY - drag.y0, drag.v, drag.base);
+    },
+    // A phone dialog sheet drags down by its grabber strip or head; let go past a third or on a flick, and it shuts as the scrim's tap.
+    dlgSheetDown(e) {
+      const el = e.target.closest('.dialog:is(.trash-sheet, .filter-editor, .ask-dlg)');
+      if (!el || e.target.closest('button, input, textarea, .pop') || !(e.target.closest('.sheet-head') || e.clientY - el.getBoundingClientRect().top < 24)) return;
+      this.sheetDown(e, el, (dy, v) => (dy > el.offsetHeight / 3 || v > 0.4 && dy > 8) && this.closeDialogs());
+      if (_sheetDrag?.side === el) el.setPointerCapture(e.pointerId);   // the sheet holds the pointer: held by the backdrop, the tap would end as the scrim's click
     },
     // The phone panel's head drags it down and stops at its top; let go past a third of its height, or on a downward
     // flick (> .4px/ms, Vaul's drawer), and it closes, else it settles back.

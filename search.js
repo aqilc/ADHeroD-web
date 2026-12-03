@@ -150,6 +150,27 @@ export function qfQuery({ imp, areas, due, open = true, done, archived, scope })
   return parts.join(' ');
 }
 
+// qfQuery's inverse: the Filter menu's facets a query says (area names, not ids), or null when it says more than the
+// menu can (NOT, deadline:, #project, a word, an OR across facets, a second area clause).
+export function qfParse(query) {
+  const f = { imp: [], areas: [], due: null }, lens = new Set(), LENS = ['open', 'done', 'archived'];
+  const ands = n => n.op === 'and' ? n.kids.flatMap(ands) : [n], ors = n => n.op === 'or' ? n.kids.flatMap(ors) : [n];
+  let any = false;
+  for (const n of ands(parseQuery(query))) {
+    const alts = ors(n);
+    if (n.term === '') continue;
+    if (alts.every(a => a.q === 'area') && !f.areas.length) f.areas = alts.map(a => a.val);
+    else if (alts.every(a => a.q === 'is' && LENS.includes(a.val)) && !lens.size) alts.forEach(a => lens.add(a.val));
+    else if (n.q === 'is' && n.val === 'any' && !any) any = true;
+    else if (n.q === 'imp' && !f.imp.length) f.imp = n.val.split(',');
+    else if (!f.due && (n.q === 'due' && ['today', 'any', 'none'].includes(n.val) || n.q === 'is' && n.val === 'overdue')) f.due = n.q === 'is' ? 'overdue' : n.val === 'any' ? 'has' : n.val;
+    else return null;
+  }
+  if (lens.size && any !== lens.has('archived')) return null;   // qfQuery writes is:any exactly when archived is in
+  const on = lens.size ? lens : new Set(any ? LENS : ['open']);
+  return { ...f, open: on.has('open'), done: on.has('done'), archived: on.has('archived') };
+}
+
 const todayISO = now => isoDate(new Date(now));
 function resolveDate(word, now) {
   const w = (word || '').trim().toLowerCase(), d = new Date(now); d.setHours(0, 0, 0, 0);
